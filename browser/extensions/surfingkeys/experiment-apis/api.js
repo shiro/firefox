@@ -4,7 +4,7 @@
 
 "use strict";
 
-/* globals ExtensionAPI, ExtensionUtils */
+/* globals ExtensionAPI, ExtensionCommon, ExtensionUtils */
 
 const { ExtensionPermissions } = ChromeUtils.importESModule(
   "resource://gre/modules/ExtensionPermissions.sys.mjs"
@@ -12,6 +12,13 @@ const { ExtensionPermissions } = ChromeUtils.importESModule(
 const { Surfingkeys } = ChromeUtils.importESModule(
   "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs"
 );
+
+const lazy = {};
+
+ChromeUtils.defineESModuleGetters(lazy, {
+  ContextualIdentityService:
+    "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
+});
 
 const { ExtensionError } = ExtensionUtils;
 
@@ -43,11 +50,54 @@ this.surfingkeysNative = class extends ExtensionAPI {
           Surfingkeys.runInTab(tabManager.get(tabId).nativeTab, command, count);
         },
 
-        async openURLBar(tabId, command) {
+        async openURLBar(tabId, command, options) {
           return Surfingkeys.openURLBarInTab(
             tabManager.get(tabId).nativeTab,
-            command
+            command,
+            options ?? {}
           );
+        },
+
+        async jumpToMark(tabId, mark) {
+          Surfingkeys.runInTab(
+            tabManager.get(tabId).nativeTab,
+            "jumpToMark",
+            1,
+            { argument: mark }
+          );
+        },
+
+        async getContainers() {
+          if (!Services.prefs.getBoolPref("privacy.userContext.enabled")) {
+            return [];
+          }
+          return lazy.ContextualIdentityService.getPublicIdentities().map(
+            ({ userContextId }) => ({
+              name: lazy.ContextualIdentityService.getUserContextLabel(
+                userContextId
+              ),
+              cookieStoreId: `firefox-container-${userContextId}`,
+            })
+          );
+        },
+
+        async describeCommands() {
+          return Surfingkeys.describeCommands();
+        },
+
+        onRequest: new ExtensionCommon.EventManager({
+          context,
+          name: "surfingkeysNative.onRequest",
+          register: fire => {
+            Surfingkeys.setAddonListener((name, data) =>
+              fire.async(name, data ?? {})
+            );
+            return () => Surfingkeys.setAddonListener(null);
+          },
+        }).api(),
+
+        async setBlocklist(blocklist) {
+          Surfingkeys.setBlocklist(blocklist);
         },
 
         async getEditedText() {

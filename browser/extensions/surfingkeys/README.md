@@ -18,7 +18,7 @@ python3 browser/extensions/surfingkeys/update.py ../Surfingkeys --rev <commit>
 ```
 
 The script exports that commit, applies `patches/*.patch`, builds it, changes the
-manifest (add-on id, `mozillaAddons` permission, experiment API) and replaces
+manifest (add-on id, permissions, experiment API) and replaces
 `extension/`. Surfingkeys has no lockfile, so a rebuild of the same commit can
 pick up newer libraries.
 
@@ -34,6 +34,10 @@ If a patch no longer applies, fix it in a checkout and write it back with
   `browser/components/surfingkeys/`, see the README there
 - adds `api.nativeCommand`
 - opens the URL bar in place of the omnibar where it can show the same
+- lets the browser read marks and sessions from the storage of the add-on
+- passes on the sites that Surfingkeys is turned off for
+- gets container tabs from the experiment API. The permission `contextualIdentities`
+  would turn them on for every user
 - loads settings from a local file, which Firefox lets no add-on do by itself
 - makes the default search engine of Firefox the one of the omnibar
 - doesn't fetch an icon from each search engine when the omnibar is first shown
