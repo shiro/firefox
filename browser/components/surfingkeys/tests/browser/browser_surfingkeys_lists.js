@@ -48,12 +48,6 @@ async function cancel(browser) {
   ok(!gURLBar.view.isOpen, "Escape closes the list");
 }
 
-function closeTabsAfter(tab) {
-  while (gBrowser.tabs.at(-1) != tab) {
-    BrowserTestUtils.removeTab(gBrowser.tabs.at(-1));
-  }
-}
-
 for (let url of [SYNTHETIC_PAGE, "about:license"]) {
   add_task(async function test_commands() {
     await withFocusedTab(url, async browser => {

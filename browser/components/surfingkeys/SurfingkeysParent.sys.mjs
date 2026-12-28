@@ -6,6 +6,7 @@ import {
   isCommand,
   isKeyArgument,
   isPageCommand,
+  takesText,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs";
 
@@ -19,6 +20,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const MAX_HINTS_PER_FRAME = 2000;
 const COLLECT_TIMEOUT_MS = 500;
+const MAX_TEXT_LENGTH = 2000;
 const MAX_TYPED_LENGTH = 40;
 const MAX_STATUS_LENGTH = 200;
 
@@ -208,6 +210,9 @@ export class HintSession {
   }
 }
 
+const getText = value =>
+  typeof value == "string" ? value.slice(0, MAX_TEXT_LENGTH) : "";
+
 /**
  * Nothing that arrives here is trusted. A message only does something if it
  * names a known command and follows a real key press in the selected tab.
@@ -226,6 +231,7 @@ export class SurfingkeysParent extends JSWindowActorParent {
           Surfingkeys.run(win, command, data.count, {
             argument: data.argument,
             last: data.last,
+            text: takesText(command) ? getText(data.text) : undefined,
           });
         } else {
           this.sendAsyncMessage("HideHints");

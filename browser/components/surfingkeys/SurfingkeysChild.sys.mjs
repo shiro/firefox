@@ -19,6 +19,7 @@ import {
   keyFromEvent,
   resolveSource,
   sanitizeConfig,
+  takesText,
   tokenize,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 
@@ -44,6 +45,7 @@ const { sharedData } = Services.cpmm;
 
 // As in Surfingkeys.
 const PASS_THROUGH_MS = 1000;
+const MAX_TEXT_LENGTH = 2000;
 // More than it takes to move the focus to the prompt.
 const PROMPT_MS = 500;
 // How often to try again to scroll a page that is still too short.
@@ -406,6 +408,9 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
     if (command == "repeat") {
       result.last = gLast;
+    } else if (takesText(command)) {
+      let selection = this.document.getSelection();
+      result.text = selection.toString().slice(0, MAX_TEXT_LENGTH);
     }
     this.sendAsyncMessage("Command", result);
   }
