@@ -118,6 +118,10 @@ in `browser.surfingkeys.engines`, and an engine goes away again with its alias u
 the user has changed it since or made it the default. Nothing else about the user's
 engines changes.
 
+`sg` and the like search for the selected text, or for what is in the clipboard if
+nothing is selected. `sog` adds the site and `sG` opens the URL bar with the text. The
+document sends the text along with the command, at most 2000 characters of it.
+
 In the URL bar, an alias of the user's and a space select its engine. After a key of
 Surfingkeys has opened the bar, this includes the default aliases, as in the omnibar.
 A keyword that is set in Firefox comes first. The address for suggestions is passed

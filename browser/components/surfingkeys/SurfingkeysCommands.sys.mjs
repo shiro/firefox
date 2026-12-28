@@ -238,6 +238,21 @@ export const COMMANDS = {
     }
   },
   openLinkInContainer: win => openURLBar(win, { list: "containers" }),
+  translateText(win, _count, text) {
+    let { SelectTranslationsPanel } = win;
+    if (!text) {
+      return;
+    }
+    let rect = win.gBrowser.selectedBrowser.getBoundingClientRect();
+    SelectTranslationsPanel.open(
+      new win.Event("command"),
+      win.mozInnerScreenX + rect.left + rect.width / 3,
+      win.mozInnerScreenY + rect.top,
+      text,
+      true,
+      SelectTranslationsPanel.getLangPairPromise(text)
+    ).catch(console.error);
+  },
   openAboutPages: win => openPage(win, "about:about"),
   openAddons: win => openPage(win, "about:addons"),
   openBookmarks: win =>
@@ -367,6 +382,7 @@ export const DESCRIPTIONS = {
   showHelp: "Show the keys",
   repeat: "Repeat the last command",
   copyDownloads: "Copy the addresses of running downloads",
+  translateText: "Translate the selected text with Firefox",
   openAboutPages: "List the about: pages",
   openAddons: "Open the add-ons",
   openBookmarks: "Open the bookmarks",

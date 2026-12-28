@@ -614,7 +614,7 @@ export const Surfingkeys = {
       if (KEY_ARGUMENT_COMMANDS.has(command) && !isKeyArgument(argument)) {
         return;
       }
-      Promise.try(lazy.COMMANDS[command], win, count, argument).catch(
+      Promise.try(lazy.COMMANDS[command], win, count, argument ?? text).catch(
         console.error
       );
       return;
@@ -622,11 +622,20 @@ export const Surfingkeys = {
     let [name, alias] = splitCommand(command);
     if (SEARCH_COMMANDS.has(name)) {
       if (lazy.SurfingkeysEngines.getAlias(alias, true)) {
-        lazy.SurfingkeysUrlbar.open(win, {
-          alias,
-          newTab: name == "searchWithInNewTab",
-          text,
-        }).catch(console.error);
+        let open = /^searchText/.test(name)
+          ? lazy.SurfingkeysEngines.search(win, alias, {
+              text,
+              isOnSite: name == "searchTextOnSite",
+            })
+          : lazy.SurfingkeysUrlbar.open(win, {
+              alias,
+              newTab: name != "searchWith",
+              text:
+                name == "editSearchText"
+                  ? text || win.readFromClipboard()
+                  : text,
+            });
+        open.catch(console.error);
       }
       return;
     }

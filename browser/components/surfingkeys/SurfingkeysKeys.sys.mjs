@@ -179,6 +179,7 @@ export const WINDOW_COMMANDS = new Set([
   "openDownloads",
   "openHistory",
   "openNetworking",
+  "translateText",
   "quit",
 ]);
 
@@ -207,6 +208,7 @@ const ADDON_COMMANDS = new Set([
   "copyTexts",
   "copyColumn",
   "repeat",
+  "translateText",
   "focusInput",
   "nextPage",
   "previousPage",
@@ -251,8 +253,19 @@ export const KEY_ARGUMENT_COMMANDS = new Set([
   "jumpToMarkInNewTab",
 ]);
 
-// These take the alias of a search engine after a colon.
-export const SEARCH_COMMANDS = new Set(["searchWith", "searchWithInNewTab"]);
+// These take the alias of a search engine after a colon. The last three are for
+// the selected text or the clipboard.
+export const SEARCH_COMMANDS = new Set([
+  "searchWith",
+  "searchWithInNewTab",
+  "searchText",
+  "searchTextOnSite",
+  "editSearchText",
+]);
+
+export function takesText(name) {
+  return name == "translateText" || /^(edit)?searchText/i.test(name);
+}
 
 const ALIAS = /^[!-~]{1,16}$/;
 
@@ -351,6 +364,14 @@ export const DEFAULT_KEYMAP = Object.freeze({
   ge: "openAddons",
   gh: "openHistory",
   gn: "openNetworking",
+  ";t": "translateText",
+  ...Object.fromEntries(
+    Object.keys(DEFAULT_ENGINES).flatMap(alias => [
+      [`s${alias}`, `searchText:${alias}`],
+      [`so${alias}`, `searchTextOnSite:${alias}`],
+      [`s${alias.toUpperCase()}`, `editSearchText:${alias}`],
+    ])
+  ),
   gu: "goUp",
   gU: "goToRoot",
   gs: "viewSource",
@@ -681,10 +702,13 @@ export function buildVisualKeymap(config) {
   let keymap = Object.fromEntries(
     Object.keys(VISUAL_KEYS).map(key => [key, VISUAL + key])
   );
+  keymap.t = "translateText";
   for (let [keys, source] of Object.entries(config.visualRemaps)) {
     delete keymap[keys];
     if (Object.hasOwn(VISUAL_KEYS, source)) {
       keymap[keys] = VISUAL + source;
+    } else if (source == "t") {
+      keymap[keys] = "translateText";
     } else if (source?.startsWith(":") && isCommand(source.slice(1))) {
       keymap[keys] = source.slice(1);
     }
