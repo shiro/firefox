@@ -1063,7 +1063,7 @@ function pdfViewerFileUrl() {
     });
     const browserName = (0,_utils_js__WEBPACK_IMPORTED_MODULE_3__.getBrowserName)();
     // Neovim is built for everything but Safari, so the mappings are gated the same
-    // way: offered without pages/neovim_lib.js they open an editor that never loads.
+    // way: offered without pages/neovim_lib.mjs they open an editor that never loads.
     if (!browserName.startsWith("Safari")) {
         imapkey('<Ctrl-Alt-i>', '#15Open neovim for current input', function() {
             openVim(true);
@@ -8899,7 +8899,7 @@ function start(browser) {
     if (window === top) {
         new Promise((r, j) => {
             if (window.location.href === chrome.runtime.getURL("/pages/options.html")) {
-                import(/* webpackIgnore: true */ './pages/options.js').then((optionsLib) => {
+                import(/* webpackIgnore: true */ './pages/options.mjs').then((optionsLib) => {
                     optionsLib.default(
                         _common_runtime_js__WEBPACK_IMPORTED_MODULE_0__.RUNTIME,
                         _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_12__["default"],
@@ -12998,6 +12998,41 @@ function claimKeys() {
 }
 
 /*
+ * The browser offers in return to run its own commands, so that scrolling, tabs and the like
+ * are the same on every page and from its first moment. It only does so for key presses.
+ */
+function runInBrowser(source) {
+    return !!globalThis.surfingkeysRun && globalThis.surfingkeysRun(source, _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats || 1);
+}
+
+const SCROLL_KEYS = {
+    down: "j", up: "k", left: "h", right: "l", pageDown: "d", pageUp: "e", fullPageDown: "P",
+    fullPageUp: "U", top: "gg", bottom: "G", leftmost: "0", rightmost: "$", byRatio: "%"
+};
+
+function preferBrowserCommands(api) {
+    normal.mappings.getMetas(({ code }) => !code.length).forEach((meta) => {
+        const { code } = meta;
+        const keys = _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(meta.word);
+        meta.code = () => {
+            if (runInBrowser(keys)) {
+                _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+            } else {
+                code();
+            }
+        };
+    });
+    const { scroll } = normal;
+    api.Normal.scroll = normal.scroll = (type) => {
+        if (runInBrowser(SCROLL_KEYS[type])) {
+            _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+        } else {
+            scroll(type);
+        }
+    };
+}
+
+/*
  * What the user's settings change about the keys of the built-in commands, as plain data.
  * A mapping is described by the default keys with the same code, by ":name" if it came from
  * api.nativeCommand, or by null if it is code of the user's own, which only runs here.
@@ -13011,6 +13046,10 @@ const nativeCommands = new Map();
 function nativeCommand(name) {
     if (!nativeCommands.has(name)) {
         nativeCommands.set(name, () => {
+            if (runInBrowser(":" + name)) {
+                _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+                return;
+            }
             const count = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats;
             _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
             (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('runNativeCommand', { command: name, count });
@@ -13197,6 +13236,7 @@ function useURLBar(front) {
 document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("defaultSettingsLoaded"), ({ detail }) => {
     const { api } = detail;
     normal = detail.normal;
+    preferBrowserCommands(api);
     defaultCodes = getCodesByKeys();
     defaultKeysByCode = new Map();
     for (const [keys, code] of defaultCodes) {
@@ -13231,11 +13271,6 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
         }
     });
 });
-
-if (window !== top) {
-    // The key listener of a frame is in place from the start and boots the rest.
-    claimKeys();
-}
 
 (0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
     usePdfViewer: () => {},
