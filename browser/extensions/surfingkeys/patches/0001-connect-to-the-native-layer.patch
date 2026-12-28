@@ -541,6 +541,25 @@ index 509c280..f2aa488 100644
 +        useURLBar(front);
 +    },
 +});
+diff --git a/src/content_scripts/front.js b/src/content_scripts/front.js
+index 1d2b366..c1e013a 100644
+--- a/src/content_scripts/front.js
++++ b/src/content_scripts/front.js
+@@ -44,11 +44,12 @@ function createFront(insert, normal, hints, visual, browser) {
+     }
+ 
+     // The top frame's relay, created on first use. Not for what does not need one:
+-    // hiding a keystroke nobody was shown, or anything before document.body exists,
++    // hiding what nobody was shown, or anything before document.body exists,
+     // which the frontend iframe cannot be attached without (#2132).
+     function withUiHost(message, cb) {
+         if (!frontendPromise) {
+-            if (message.action === "hideKeystroke" || document.body === null) {
++            if (["hideKeystroke", "hidePopup"].includes(message.action) || document.body === null
++                || message.action === "showStatus" && ![message.contents].flat().some(Boolean)) {
+                 return;
+             }
+             newFrontEnd();
 diff --git a/src/content_scripts/options.js b/src/content_scripts/options.js
 index 0bfe2bb..e3a6999 100644
 --- a/src/content_scripts/options.js

@@ -136,3 +136,17 @@ add_task(async function test_blank_pages() {
     BrowserTestUtils.removeTab(tab);
   });
 });
+
+add_task(async function test_no_frame_without_use() {
+  await withFocusedTab(SYNTHETIC_PAGE, async browser => {
+    await waitForClaim(browser);
+    // The add-on shows its status after a second.
+    // eslint-disable-next-line mozilla/no-arbitrary-setTimeout
+    await new Promise(resolve => setTimeout(resolve, 1300));
+    is(
+      browser.browsingContext.children.length,
+      0,
+      "A page has no frame of the add-on until there is something to show"
+    );
+  });
+});
