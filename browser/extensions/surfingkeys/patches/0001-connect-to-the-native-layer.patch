@@ -464,6 +464,37 @@ index 2020b69..d22f208 100644
              RUNTIME('requestImage', {
                  url: iconUrl.href,
              }, function(response) {
+diff --git a/src/pages/markdown.css b/src/pages/markdown.css
+index 1a7360e..6c22298 100644
+--- a/src/pages/markdown.css
++++ b/src/pages/markdown.css
+@@ -9,7 +9,6 @@
+ .markdown-body {
+     padding: 20px 10%;
+     -ms-text-size-adjust: 100%;
+-    -webkit-text-size-adjust: 100%;
+     line-height: 1.5;
+     color: #333;
+     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+@@ -333,10 +332,6 @@
+     font-feature-settings: "liga" 0;
+ }
+ 
+-.markdown-body .form-select::-ms-expand {
+-    opacity: 0;
+-}
+-
+ .markdown-body::before {
+     display: table;
+     content: "";
+@@ -597,7 +592,6 @@
+ 
+ .markdown-body pre code {
+     display: inline;
+-    max-width: auto;
+     padding: 0;
+     margin: 0;
+     overflow: visible;
 diff --git a/src/pages/options.html b/src/pages/options.html
 index 4ed34c6..197aca3 100644
 --- a/src/pages/options.html

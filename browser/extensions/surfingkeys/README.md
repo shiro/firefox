@@ -40,4 +40,5 @@ If a patch no longer applies, fix it in a checkout and write it back with
   would turn them on for every user
 - loads settings from a local file, which Firefox lets no add-on do by itself
 - makes the default search engine of Firefox the one of the omnibar
+- removes three CSS lines that Firefox's test for style sheets rejects
 - doesn't fetch an icon from each search engine when the omnibar is first shown
