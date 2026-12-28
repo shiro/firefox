@@ -3,38 +3,54 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ADDON_ID } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
+import {
+  LISTS,
+  matches,
+} from "moz-src:///browser/components/surfingkeys/SurfingkeysLists.sys.mjs";
 import { UrlbarProvider } from "moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs";
 
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   PanelPopup: "resource:///modules/ExtensionPopups.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
-  SessionStore:
-    "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   ProvidersManager:
     "moz-src:///browser/components/urlbar/UrlbarProvidersManager.sys.mjs",
   UrlbarResult: "chrome://browser/content/urlbar/UrlbarResult.mjs",
   UrlbarShared: "chrome://browser/content/urlbar/UrlbarShared.mjs",
 });
 
-const MAX_CLOSED_TABS = 25;
+const MAX_ITEMS = 50;
 
-// The windows whose URL bar lists closed tabs until it loses the focus.
-const gClosedTabsWindows = new WeakSet();
+const RESTRICT_SOURCES = {
+  ACTION: "ACTIONS",
+  HISTORY: "HISTORY",
+  OPENPAGE: "TABS",
+};
 
 /**
+ * What a command has opened the URL bar of a window for, until it loses the
+ * focus:
  *
+ * - options: those of SurfingkeysUrlbar.open.
+ * - picks: the pick functions of the listed items.
+ * - tab, opener: a new tab that goes away again if the user cancels.
  */
-class ProviderClosedTabs extends UrlbarProvider {
+const gSessions = new WeakMap();
+
+/**
+ * Lists something that the URL bar doesn't know, see LISTS.
+ */
+class ProviderSurfingkeys extends UrlbarProvider {
   get type() {
     return lazy.UrlbarShared.PROVIDER_TYPE.PROFILE;
   }
 
-  async isActive(queryContext, controller) {
+  async isActive(queryContext, { browserWindow }) {
     return (
       queryContext.sapName == "urlbar" &&
-      gClosedTabsWindows.has(controller.browserWindow)
+      !!gSessions.get(browserWindow)?.options.list
     );
   }
 
@@ -43,66 +59,150 @@ class ProviderClosedTabs extends UrlbarProvider {
     return 1000;
   }
 
-  async startQuery(queryContext, addCallback, controller) {
-    let seen = new Set();
-    let tabs = lazy.SessionStore.getClosedTabData(controller.browserWindow);
-    for (let { title, image, state } of tabs) {
-      let { url } = state.entries.at(state.index - 1) ?? {};
-      if (!url || seen.has(url)) {
+  async startQuery(queryContext, addCallback, { browserWindow }) {
+    let session = gSessions.get(browserWindow);
+    let { options } = session;
+    let { getItems, restrict } = LISTS[options.list];
+    let text = queryContext.searchString.trim();
+    let tokens = text.toLowerCase().split(/\s+/).filter(Boolean);
+    let items = await getItems(browserWindow, { ...options, tokens });
+    let [name, ...rest] = text.split(/\s+/);
+    let { RESULT_SOURCE, RESULT_TYPE } = lazy.UrlbarShared;
+    session.picks.clear();
+    queryContext.maxResults = MAX_ITEMS;
+    for (let item of items) {
+      let isCommand = rest.length && item.command == name;
+      if (!isCommand && !matches(item, tokens)) {
         continue;
       }
-      let text = `${title} ${url}`.toLowerCase();
-      if (
-        !queryContext.tokens.every(token => text.includes(token.lowerCaseValue))
-      ) {
-        continue;
-      }
-      let result = new lazy.UrlbarResult({
-        type: lazy.UrlbarShared.RESULT_TYPE.URL,
-        source: lazy.UrlbarShared.RESULT_SOURCE.HISTORY,
-        payload: {
-          url,
-          title,
-          icon: image || lazy.UrlbarShared.getIconForUrl(url),
-        },
-      });
-      addCallback(this, result);
-      seen.add(url);
-      if (seen.size == MAX_CLOSED_TABS) {
+      let index = session.picks.size;
+      let { title, detail, url, icon, pick } = item;
+      session.picks.set(index, () => pick(rest.join(" ")));
+      icon ||= url ? lazy.UrlbarShared.getIconForUrl(url) : ACTION_ICON;
+      let source = RESULT_SOURCE[RESTRICT_SOURCES[restrict]];
+      addCallback(
+        this,
+        pick
+          ? new lazy.UrlbarResult({
+              type: RESULT_TYPE.DYNAMIC,
+              source,
+              payload: {
+                dynamicType: "surfingkeys",
+                title,
+                detail: detail || url || "",
+                icon,
+                index,
+              },
+            })
+          : new lazy.UrlbarResult({
+              type: RESULT_TYPE.URL,
+              source,
+              payload: { url, title, icon },
+            })
+      );
+      if (session.picks.size == MAX_ITEMS) {
         break;
       }
     }
   }
+
+  getViewTemplate() {
+    return {
+      attributes: { selectable: true },
+      children: [
+        { name: "favicon", tag: "img", classList: ["urlbarView-favicon"] },
+        {
+          name: "content",
+          tag: "span",
+          classList: ["urlbarView-no-wrap"],
+          children: [
+            { name: "title", tag: "span", classList: ["urlbarView-title"] },
+            { name: "detail", tag: "span" },
+          ],
+        },
+      ],
+    };
+  }
+
+  getViewUpdate({ payload }) {
+    return {
+      favicon: { attributes: { src: payload.icon } },
+      // One row for each result, also where actions share rows.
+      content: {
+        style: {
+          width: "100cqi",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        },
+      },
+      title: { textContent: payload.title },
+      detail: {
+        textContent: payload.detail,
+        style: { marginInlineStart: "1em", opacity: "0.7" },
+      },
+    };
+  }
+
+  // These lists can be longer than the window is high.
+  onSelection() {
+    let win = lazy.BrowserWindowTracker.getTopWindow();
+    win?.gURLBar.view.selectedElement?.scrollIntoView({ block: "nearest" });
+  }
+
+  onEngagement(_queryContext, { browserWindow }, { result }) {
+    let session = gSessions.get(browserWindow) ?? this.lastSession;
+    let pick = session?.picks.get(result.payload.index);
+    if (result.payload.dynamicType != "surfingkeys" || !pick) {
+      return;
+    }
+    SurfingkeysUrlbar.runPick(browserWindow, session, pick).catch(
+      console.error
+    );
+  }
 }
+
+const ACTION_ICON = "chrome://global/skin/icons/arrow-right.svg";
 
 const getHost = url => URL.parse(url)?.hostname.replace(/^www\./, "");
 
 /**
  * Finds the search engine of the browser for a Surfingkeys search alias. An
- * engine that the browser doesn't have is added to the user's own ones.
+ * engine that the browser doesn't have is added to the user's own ones, once
+ * they have agreed to its address.
  *
+ * @param {Window} win
  * @param {{name: string, url: string}} alias
  *   The URL has {0} for the search terms, or they are added to the end.
+ * @returns {Promise<?SearchEngine>}
  */
-async function getEngine({ name, url }) {
+async function getEngine(win, { name, url }) {
   if (!url.includes("{0}")) {
     url += "{0}";
   }
   let host = getHost(url.replace("{0}", ""));
   let engines = await lazy.SearchService.getVisibleEngines();
-  let engine = engines.find(
-    ({ name: engineName }) => engineName.toLowerCase() == name.toLowerCase()
+  let getEngineHost = engine => getHost(engine.getSubmission("x")?.uri.spec);
+  let engine = engines.find(other => getEngineHost(other) == host);
+  if (engine) {
+    return engine;
+  }
+  if (lazy.SearchService.getEngineByName(name)) {
+    name = `${name} (${host})`;
+  }
+  let prompt = await Services.prompt.asyncConfirm(
+    win.gBrowser.selectedBrowser.browsingContext,
+    Services.prompt.MODAL_TYPE_TAB,
+    "Surfingkeys",
+    `Add the search engine “${name}”? It sends your searches to ${host}.`
   );
-  engine ??= engines.find(
-    other => getHost(other.getSubmission("x")?.uri.spec) == host
-  );
-  return (
-    engine ??
-    lazy.SearchService.addUserEngine({
-      name,
-      url: url.replace("{0}", "{searchTerms}"),
-    })
-  );
+  if (!prompt.get("ok")) {
+    return null;
+  }
+  return lazy.SearchService.addUserEngine({
+    name,
+    url: url.replace("{0}", "{searchTerms}"),
+  });
 }
 
 // Opens the Vim editor, unless the user has mapped it to something else.
@@ -119,7 +219,7 @@ const KEY_ACTIONS = {
 };
 
 export const SurfingkeysUrlbar = {
-  _isRegistered: false,
+  _provider: null,
   _editor: null,
 
   /**
@@ -131,41 +231,93 @@ export const SurfingkeysUrlbar = {
    * @param {string} [options.restrict] A name from RESTRICT_TOKENS.
    * @param {{name: string, url: string}} [options.alias]
    *   A search alias from Surfingkeys.
-   * @param {boolean} [options.closedTabs]
+   * @param {string} [options.list] A name from LISTS. More options are for it.
+   * @param {string} [options.text] What to search for.
    */
-  async open(win, { newTab, restrict, alias, closedTabs }) {
-    let searchEngine = alias && (await getEngine(alias));
+  async open(win, options) {
+    let { newTab, restrict, alias, list, text = "" } = options;
+    let searchEngine = alias && (await getEngine(win, alias));
+    if (alias && !searchEngine) {
+      return;
+    }
+    let { gBrowser, gURLBar } = win;
+    let session = { options, picks: new Map() };
     if (newTab) {
+      let opener = gBrowser.selectedTab;
       win.BrowserCommands.openTab();
+      session.tab = gBrowser.selectedTab;
+      session.opener = opener;
     }
-    let { gURLBar } = win;
-    if (closedTabs) {
-      this._listClosedTabs(win);
+    if (list) {
+      restrict = LISTS[list].restrict;
+      this._registerProvider();
     }
+    this._startSession(win, session);
     if (searchEngine) {
-      gURLBar.search("", { searchEngine, searchModeEntry: "other" });
+      gURLBar.search(text, { searchEngine, searchModeEntry: "other" });
     } else if (restrict) {
-      gURLBar.search(`${lazy.UrlbarShared.RESTRICT_TOKENS[restrict]} `, {
-        searchModeEntry: "other",
-      });
+      let token = lazy.UrlbarShared.RESTRICT_TOKENS[restrict];
+      gURLBar.search(`${token} ${text}`, { searchModeEntry: "other" });
     } else if (!newTab) {
       win.openLocation();
     }
   },
 
-  _listClosedTabs(win) {
-    if (!this._isRegistered) {
-      this._isRegistered = true;
+  _registerProvider() {
+    if (!this._provider) {
+      this._provider = new ProviderSurfingkeys();
       lazy.ProvidersManager.getInstanceForSap("urlbar").registerProvider(
-        new ProviderClosedTabs()
+        this._provider
       );
     }
+  },
+
+  _startSession(win, session) {
     let { inputField } = win.gURLBar;
     win.gURLBar.focus();
-    gClosedTabsWindows.add(win);
-    inputField.addEventListener("blur", () => gClosedTabsWindows.delete(win), {
-      once: true,
-    });
+    gSessions.set(win, session);
+    if (this._provider) {
+      this._provider.lastSession = session;
+    }
+    inputField.addEventListener(
+      "blur",
+      () => {
+        if (gSessions.get(win) == session) {
+          gSessions.delete(win);
+        }
+      },
+      { once: true }
+    );
+  },
+
+  // Closes the URL bar, and the tab that was opened for it if it is still empty.
+  _cancel(win) {
+    let { gBrowser, gURLBar } = win;
+    let { tab, opener } = gSessions.get(win) ?? {};
+    gURLBar.view.close();
+    gURLBar.handleRevert();
+    if (
+      tab?.selected &&
+      !tab.hasAttribute("busy") &&
+      !gBrowser.canGoBack &&
+      win.isInitialPage(gBrowser.currentURI)
+    ) {
+      if (opener?.isConnected && !opener.closing) {
+        gBrowser.selectedTab = opener;
+      }
+      gBrowser.removeTab(tab);
+    }
+    gBrowser.selectedBrowser.focus();
+  },
+
+  async runPick(win, session, pick) {
+    win.gBrowser.selectedBrowser.focus();
+    let next = await pick();
+    if (next?.list) {
+      let { tab, opener } = session;
+      await this.open(win, next);
+      Object.assign(gSessions.get(win) ?? {}, { tab, opener });
+    }
   },
 
   /**
@@ -179,11 +331,20 @@ export const SurfingkeysUrlbar = {
   handleKey(win, key, config) {
     let { escapeKeys, urlbarKeys } = config;
     let { gURLBar } = win;
-    if (key != "<Esc>" && escapeKeys.includes(key)) {
-      gURLBar.view.close();
-      gURLBar.handleRevert();
-      win.gBrowser.selectedBrowser.focus();
+    let session = gSessions.get(win);
+    if (escapeKeys.includes(key) && (key != "<Esc>" || session)) {
+      this._cancel(win);
       return true;
+    }
+    // In a search mode, the URL bar selects nothing by itself.
+    if (
+      key == "<Enter>" &&
+      (session?.options.list || session?.options.restrict) &&
+      gURLBar.view.isOpen &&
+      !gURLBar.view.selectedElement
+    ) {
+      gURLBar.view.selectBy(1);
+      return false;
     }
     let action = Object.hasOwn(urlbarKeys, key) ? urlbarKeys[key] : null;
     if ((action ?? key) == EDIT_KEY) {

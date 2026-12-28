@@ -8,13 +8,15 @@ import {
   DEFAULT_ENGINES,
   EXTERNAL_ADDON_IDS,
   HINT_COMMANDS,
+  KEY_ARGUMENT_COMMANDS,
   KeySequence,
-  SCROLL_COMMANDS,
   SEARCH_COMMANDS,
   WINDOW_COMMANDS,
   buildKeymap,
   clampCount,
   isCommand,
+  isKeyArgument,
+  isPageCommand,
   keyFromEvent,
   sanitizeConfig,
   splitCommand,
@@ -29,15 +31,21 @@ ChromeUtils.defineESModuleGetters(lazy, {
   HintSession:
     "moz-src:///browser/components/surfingkeys/SurfingkeysParent.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+  COMMANDS:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
+  describeCommands:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysLists.sys.mjs",
   SurfingkeysUrlbar:
     "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
-  SessionWindowUI:
-    "moz-src:///browser/components/sessionstore/SessionWindowUI.sys.mjs",
 });
 
 const CONFIG_PREF = "browser.surfingkeys.config";
 const CONFIG_FILE_PREF = "browser.surfingkeys.configFile";
+const TYPED_DELAY_MS = 400;
+const MAX_TEXT_LENGTH = 2000;
+const MAX_LINKS = 1000;
 const SUPERSEDED_PREF = "browser.surfingkeys.addonSuperseded";
+const PASS_THROUGH_MS = 1000;
 
 XPCOMUtils.defineLazyPreferenceGetter(
   lazy,
@@ -52,152 +60,6 @@ XPCOMUtils.defineLazyPreferenceGetter(
   "browser.surfingkeys.urlbar",
   true
 );
-
-const COMMANDS = {
-  previousTab: (win, count) => stepTab(win, -count),
-  nextTab: (win, count) => stepTab(win, count),
-  firstTab: win => stepTab(win, -Infinity),
-  lastTab: win => stepTab(win, Infinity),
-  closeTab(win, count) {
-    let { gBrowser } = win;
-    let tabs = gBrowser.visibleTabs;
-    let start = Math.max(tabs.indexOf(gBrowser.selectedTab), 0);
-    for (let tab of tabs.slice(start, start + count)) {
-      gBrowser.removeTab(tab, { animate: true });
-    }
-  },
-  restoreTab: win => lazy.SessionWindowUI.undoCloseTab(win),
-  newTab: win => win.BrowserCommands.openTab(),
-  reload: win => win.BrowserCommands.reload(),
-  goBack: win => win.gBrowser.canGoBack && win.gBrowser.goBack(),
-  goForward: win => win.gBrowser.canGoForward && win.gBrowser.goForward(),
-  copyURL: win =>
-    copyText(win, win.gBrowser.selectedBrowser.currentURI.displaySpec),
-  pickTab: win => openURLBar(win, { restrict: "OPENPAGE" }),
-  openURL: win => openURLBar(win),
-  openURLInNewTab: win => openURLBar(win, { newTab: true }),
-  openCommands: win => openURLBar(win, { restrict: "ACTION" }),
-  searchBookmarks: win => openURLBar(win, { restrict: "BOOKMARK" }),
-  searchBookmarksInNewTab: win =>
-    openURLBar(win, { restrict: "BOOKMARK", newTab: true }),
-  searchHistory: win => openURLBar(win, { restrict: "HISTORY" }),
-  searchHistoryInNewTab: win =>
-    openURLBar(win, { restrict: "HISTORY", newTab: true }),
-  searchClosedTabs: win =>
-    openURLBar(win, { restrict: "HISTORY", closedTabs: true }),
-  searchClosedTabsInNewTab: win =>
-    openURLBar(win, { restrict: "HISTORY", closedTabs: true, newTab: true }),
-  duplicateTab(win) {
-    let { gBrowser } = win;
-    gBrowser.selectedTab = gBrowser.duplicateTab(gBrowser.selectedTab);
-  },
-  duplicateTabInBackground: ({ gBrowser }) =>
-    gBrowser.duplicateTab(gBrowser.selectedTab),
-  moveTabLeft({ gBrowser }, count) {
-    while (count--) {
-      gBrowser.moveTabBackward();
-    }
-  },
-  moveTabRight({ gBrowser }, count) {
-    while (count--) {
-      gBrowser.moveTabForward();
-    }
-  },
-  moveTabToNewWindow: ({ gBrowser }) =>
-    gBrowser.replaceTabWithWindow(gBrowser.selectedTab),
-  closeTabToLeft: win => closeNeighbor(win, -1),
-  closeTabToRight: win => closeNeighbor(win, 1),
-  closeTabsToLeft: ({ gBrowser }) =>
-    gBrowser.removeTabsToTheStartFrom(gBrowser.selectedTab),
-  closeTabsToRight: ({ gBrowser }) =>
-    gBrowser.removeTabsToTheEndFrom(gBrowser.selectedTab),
-  closeOtherTabs: ({ gBrowser }) =>
-    gBrowser.removeAllTabsBut(gBrowser.selectedTab),
-  togglePin({ gBrowser }) {
-    let tab = gBrowser.selectedTab;
-    if (tab.pinned) {
-      gBrowser.unpinTab(tab);
-    } else {
-      gBrowser.pinTab(tab);
-    }
-  },
-  toggleMute: ({ gBrowser }) => gBrowser.selectedTab.toggleMuteAudio(),
-  lastUsedTab({ gBrowser }) {
-    let others = gBrowser.visibleTabs.filter(tab => !tab.selected);
-    others.sort((a, b) => b.lastSeenActive - a.lastSeenActive);
-    gBrowser.selectedTab = others[0] ?? gBrowser.selectedTab;
-  },
-  zoomIn: win => win.FullZoom.enlarge(win.gBrowser.selectedBrowser),
-  zoomOut: win => win.FullZoom.reduce(win.gBrowser.selectedBrowser),
-  zoomReset: win => win.FullZoom.reset(win.gBrowser.selectedBrowser),
-  find: win => win.gLazyFindCommand("onFindCommand"),
-  findNext: win => win.gLazyFindCommand("onFindAgainCommand", false),
-  findPrevious: win => win.gLazyFindCommand("onFindAgainCommand", true),
-  goUp(win, count) {
-    let url = getWebURL(win);
-    if (url) {
-      let path = url.pathname.split("/").filter(part => part);
-      let kept = path.slice(0, -count);
-      let end = kept.length ? "/" : "";
-      win.openWebLinkIn(`${url.origin}/${kept.join("/")}${end}`, "current");
-    }
-  },
-  goToRoot(win) {
-    let url = getWebURL(win);
-    if (url) {
-      win.openWebLinkIn(`${url.origin}/`, "current");
-    }
-  },
-  viewSource: win =>
-    win.BrowserCommands.viewSource(win.gBrowser.selectedBrowser),
-  copyTitle: win => copyText(win, win.gBrowser.selectedBrowser.contentTitle),
-  copyHost(win) {
-    let { selectedBrowser } = win.gBrowser;
-    copyText(win, URL.parse(selectedBrowser.currentURI.spec)?.host);
-  },
-  copyAllURLs: win =>
-    copyText(
-      win,
-      win.gBrowser.visibleTabs
-        .map(tab => tab.linkedBrowser.currentURI.displaySpec)
-        .join("\n")
-    ),
-  openPrivateWindow: win => win.OpenBrowserWindow({ private: true }),
-  openSettings(win) {
-    let policy = WebExtensionPolicy.getByID(ADDON_ID);
-    if (policy) {
-      win.openTrustedLinkIn(policy.getURL("pages/options.html"), "tab");
-    }
-  },
-};
-
-function openURLBar(win, options = {}) {
-  lazy.SurfingkeysUrlbar.open(win, options).catch(console.error);
-}
-
-function getWebURL(win) {
-  let url = URL.parse(win.gBrowser.currentURI.spec);
-  return /^https?:$/.test(url?.protocol) ? url : null;
-}
-
-function closeNeighbor({ gBrowser }, step) {
-  let tabs = gBrowser.visibleTabs;
-  let tab = tabs[tabs.indexOf(gBrowser.selectedTab) + step];
-  if (tab) {
-    gBrowser.removeTab(tab, { animate: true });
-  }
-}
-
-function copyText(win, text) {
-  if (text) {
-    Cc["@mozilla.org/widget/clipboardhelper;1"]
-      .getService(Ci.nsIClipboardHelper)
-      .copyString(
-        text,
-        win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal
-      );
-  }
-}
 
 // Returns null for a location that is not a local file.
 function getLocalFile(location) {
@@ -214,53 +76,118 @@ function getLocalFile(location) {
   return new lazy.FileUtils.File(location);
 }
 
-// Without a wrap-around for counts above one, as _nextTab does in Surfingkeys.
-function stepTab(win, step) {
-  let { gBrowser } = win;
-  let tabs = gBrowser.visibleTabs;
-  let index = tabs.indexOf(gBrowser.selectedTab);
-  let last = tabs.length - 1;
-  if (index == -1 || last < 1) {
-    return;
+/**
+ * The tabs of a window in the order the user went to them. Going back and
+ * forward doesn't change it, as in Surfingkeys.
+ */
+class TabHistory {
+  #index = -1;
+  #isMoving = false;
+  #tabs = [];
+
+  static MAX_TABS = 50;
+
+  constructor(gBrowser) {
+    this.#add(gBrowser.selectedTab);
+    gBrowser.tabContainer.addEventListener("TabSelect", event =>
+      this.#add(event.target)
+    );
+    gBrowser.tabContainer.addEventListener("TabClose", event =>
+      this.#remove(event.target)
+    );
   }
-  if (index == 0 && step == -1) {
-    index = last;
-  } else if (index == last && step == 1) {
-    index = 0;
-  } else {
-    index = Math.min(Math.max(index + step, 0), last);
+
+  #add(tab) {
+    if (this.#isMoving || tab == this.#tabs[this.#index]) {
+      return;
+    }
+    this.#tabs.splice(this.#index + 1, Infinity, tab);
+    this.#tabs.splice(0, this.#tabs.length - TabHistory.MAX_TABS);
+    this.#index = this.#tabs.length - 1;
   }
-  gBrowser.selectedTab = tabs[index];
+
+  #remove(tab) {
+    let removed = this.#tabs.slice(0, this.#index + 1);
+    this.#index -= removed.filter(other => other == tab).length;
+    this.#tabs = this.#tabs.filter(other => other != tab);
+  }
+
+  /**
+   * @param {object} to
+   * @param {number} [to.step]
+   * @param {number} [to.index] Negative numbers count from the end.
+   */
+  go({ step = 0, index = this.#index + step }) {
+    let last = this.#tabs.length - 1;
+    if (index < 0 && !step) {
+      index += this.#tabs.length;
+    }
+    this.#index = Math.min(Math.max(index, 0), last);
+    let tab = this.#tabs[this.#index];
+    if (tab) {
+      this.#isMoving = true;
+      tab.documentGlobal.gBrowser.selectedTab = tab;
+      this.#isMoving = false;
+    }
+  }
 }
 
 /**
  * Watches the keys of one browser window.
  *
  * Keys normally reach the focused document, where SurfingkeysChild decides on
- * them. This class acts itself only when no document can receive them.
+ * them. This class acts itself when no document can receive them, and for the
+ * keys that open a mark, which must not wait for a page that is busy.
  */
 class WindowKeys {
   // How many key presses each browser may still turn into commands.
   #credits = new WeakMap();
   #consumed = new Set();
   #sequence = null;
+  // Follows the keys that pages get, to know when one starts to open a mark.
+  #page = null;
+  #typedTimer = null;
   #win;
 
   static MAX_CREDITS = 8;
 
   constructor(win) {
     this.#win = win;
+    this.tabHistory = new TabHistory(win.gBrowser);
     win.addEventListener("keydown", this, true);
     win.addEventListener("keyup", this, true);
+    win.addEventListener("mousedown", this, true);
   }
 
   uninit() {
     this.#win.removeEventListener("keydown", this, true);
     this.#win.removeEventListener("keyup", this, true);
+    this.#win.removeEventListener("mousedown", this, true);
+  }
+
+  /**
+   * Shows the keys of an unfinished sequence where links are shown, unless the
+   * rest of it follows quickly.
+   *
+   * @param {string} typed
+   */
+  showTyped(typed) {
+    let win = this.#win;
+    win.clearTimeout(this.#typedTimer);
+    let show = () => {
+      win.XULBrowserWindow.defaultStatus = typed;
+      win.StatusPanel.update();
+    };
+    if (typed && !win.XULBrowserWindow.defaultStatus) {
+      this.#typedTimer = win.setTimeout(show, TYPED_DELAY_MS);
+    } else if (typed != win.XULBrowserWindow.defaultStatus) {
+      show();
+    }
   }
 
   resetSequence() {
     this.#sequence = null;
+    this.#page = null;
   }
 
   spendCredit(browser) {
@@ -274,6 +201,10 @@ class WindowKeys {
 
   handleEvent(event) {
     if (!event.isTrusted || !lazy.enabled) {
+      return;
+    }
+    if (event.type == "mousedown") {
+      this.#resetPageKeys();
       return;
     }
     if (event.type == "keyup") {
@@ -290,13 +221,18 @@ class WindowKeys {
     }
     let { activeElement } = document;
     if (activeElement == browser) {
+      let isLoading = this.#isStillLoading(browser);
+      if (!isLoading && this.#takeMarkKey(event, browser)) {
+        return;
+      }
       let credits = this.#credits.get(browser) ?? 0;
       this.#credits.set(browser, Math.min(credits + 1, WindowKeys.MAX_CREDITS));
-      if (!this.#isStillLoading(browser)) {
+      if (!isLoading) {
         this.#sequence?.reset();
         return;
       }
     } else if (!this.#isNothingFocused(activeElement)) {
+      this.#resetPageKeys();
       this.#sequence?.reset();
       if (!event.isComposing && this.#win.gURLBar?.focused) {
         this.#handleURLBarKey(event);
@@ -316,14 +252,106 @@ class WindowKeys {
       Surfingkeys.config.options
     );
     let result = this.#sequence.feed(key);
+    this.showTyped(this.#sequence.typed);
     if (!result) {
       return;
     }
     this.#consume(event);
     this.#consumed.add(event.code);
     if (result.command) {
-      Surfingkeys.run(this.#win, result.command, result.count);
+      Surfingkeys.run(this.#win, result.command, result.count, result);
     }
+  }
+
+  #resetPageKeys() {
+    if (this.#page?.sequence.awaiting) {
+      this.showTyped("");
+    }
+    this.#page?.sequence.reset();
+  }
+
+  // The keys of the page in the browser, as SurfingkeysChild would match them,
+  // or null if only the page can know what they mean.
+  #getPageKeys(browser) {
+    let { currentURI } = browser;
+    let { config, blocklist } = Surfingkeys;
+    // Without the list of the sites that the user has turned the add-on off
+    // for, leave all keys to the page.
+    if (
+      !blocklist ||
+      currentURI.schemeIs("chrome") ||
+      currentURI.schemeIs("moz-extension") ||
+      Services.prefs.getBoolPref(SUPERSEDED_PREF, false) ||
+      Object.hasOwn(blocklist, ".*") ||
+      Object.hasOwn(blocklist, URL.parse(currentURI.spec)?.origin)
+    ) {
+      return null;
+    }
+    let url = currentURI.spec;
+    if (this.#page?.url != url || this.#page.config != config) {
+      this.#page = {
+        url,
+        config,
+        sequence: new KeySequence(buildKeymap(config, url), config.options),
+        passThroughUntil: 0,
+      };
+    }
+    return this.#page;
+  }
+
+  /**
+   * Handles a key of a page here if it is one of those that open a mark. That
+   * way it takes effect at once, however busy the page is.
+   *
+   * @returns {boolean} Whether the key was used up.
+   */
+  #takeMarkKey(event, browser) {
+    let page = this.#getPageKeys(browser);
+    if (!page) {
+      return false;
+    }
+    let { sequence } = page;
+    // The input context follows the focus of the page.
+    let { IMEStatus } = this.#win.windowUtils;
+    if (
+      event.isComposing ||
+      event.keyCode == event.DOM_VK_PROCESSKEY ||
+      IMEStatus == Ci.nsIDOMWindowUtils.IME_STATUS_ENABLED ||
+      IMEStatus == Ci.nsIDOMWindowUtils.IME_STATUS_PASSWORD
+    ) {
+      this.#resetPageKeys();
+      return false;
+    }
+    let key = keyFromEvent(event);
+    if (!key) {
+      return false;
+    }
+    if (page.passThroughUntil > Date.now()) {
+      if (sequence.isEscape(key)) {
+        page.passThroughUntil = 0;
+      }
+      return false;
+    }
+
+    let wasPending = sequence.pending;
+    let wasMark = /^jumpToMark/.test(sequence.awaiting);
+    let result = sequence.feed(key);
+    if (result?.command == "passThrough") {
+      page.passThroughUntil = Infinity;
+    } else if (result?.command == "passThroughOnce") {
+      page.passThroughUntil = Date.now() + PASS_THROUGH_MS;
+    }
+    let startsMark = !wasPending && /^jumpToMark/.test(sequence.awaiting);
+    if (!wasMark && !startsMark) {
+      return false;
+    }
+    this.#consume(event);
+    this.#consumed.add(event.code);
+    this.showTyped(sequence.typed);
+    if (result?.command) {
+      Surfingkeys.run(this.#win, result.command, result.count, result);
+    }
+    return true;
   }
 
   #handleURLBarKey(event) {
@@ -377,6 +405,11 @@ class WindowKeys {
 export const Surfingkeys = {
   _windows: new Map(),
   _config: null,
+  _askAddon: null,
+  // The sites that the user has turned the add-on off for, as it stores them.
+  // Null until it has said.
+  blocklist: null,
+
 
   init() {
     this._share();
@@ -476,6 +509,14 @@ export const Surfingkeys = {
   },
 
   /**
+   * @param {object} blocklist
+   *   From the add-on: its keys are origins, or ".*" for all sites.
+   */
+  setBlocklist(blocklist) {
+    this.blocklist = { ...blocklist };
+  },
+
+  /**
    * The URL of the file that the user's settings are loaded from, or an empty
    * string if they are not in a local file.
    */
@@ -531,11 +572,20 @@ export const Surfingkeys = {
    * @param {Window} win
    * @param {string} command
    * @param {number} [count]
+   * @param {object} [options]
+   * @param {string} [options.argument] See KEY_ARGUMENT_COMMANDS.
+   * @param {string} [options.text] What to search for, see SEARCH_COMMANDS.
    */
-  run(win, command, count) {
+  run(win, command, count, options = {}) {
+    let { argument, text } = options;
     count = clampCount(count);
     if (WINDOW_COMMANDS.has(command)) {
-      COMMANDS[command](win, count);
+      if (KEY_ARGUMENT_COMMANDS.has(command) && !isKeyArgument(argument)) {
+        return;
+      }
+      Promise.try(lazy.COMMANDS[command], win, count, argument).catch(
+        console.error
+      );
       return;
     }
     let [name, alias] = splitCommand(command);
@@ -543,7 +593,11 @@ export const Surfingkeys = {
       let engines = { ...DEFAULT_ENGINES, ...this.config.engines };
       if (Object.hasOwn(engines, alias)) {
         let newTab = name == "searchWithInNewTab";
-        openURLBar(win, { alias: engines[alias], newTab });
+        lazy.SurfingkeysUrlbar.open(win, {
+          alias: engines[alias],
+          newTab,
+          text,
+        }).catch(console.error);
       }
       return;
     }
@@ -551,10 +605,10 @@ export const Surfingkeys = {
     if (Object.hasOwn(HINT_COMMANDS, command)) {
       selectedBrowser.focus();
       lazy.HintSession.start(selectedBrowser, HINT_COMMANDS[command]);
-    } else if (Object.hasOwn(SCROLL_COMMANDS, command)) {
+    } else if (isPageCommand(command)) {
       selectedBrowser.browsingContext.currentWindowGlobal
         ?.getActor("Surfingkeys")
-        .sendAsyncMessage("Scroll", { command, count });
+        .sendAsyncMessage("Run", { command, count });
     }
   },
 
@@ -565,14 +619,15 @@ export const Surfingkeys = {
    * @param {MozTabbrowserTab} tab
    * @param {string} command
    * @param {number} [count]
+   * @param {object} [options] See run.
    * @returns {boolean} Whether the command was run.
    */
-  runInTab(tab, command, count) {
+  runInTab(tab, command, count, options) {
     let win =
       isCommand(command) &&
       this.claimKeyPress(tab.linkedBrowser.browsingContext);
     if (win) {
-      this.run(win, command, count);
+      this.run(win, command, count, options);
     }
     return !!win;
   },
@@ -583,10 +638,64 @@ export const Surfingkeys = {
    *
    * @param {MozTabbrowserTab} tab
    * @param {string} command
+   * @param {object} [options] Also from a content process.
+   * @param {string} [options.text] What to search for.
+   * @param {{title: string, url: string}[]} [options.links]
+   *   What to list for the command openLinks.
    * @returns {boolean} Whether the command was run.
    */
-  openURLBarInTab(tab, command) {
-    return lazy.useURLBar && this.runInTab(tab, command);
+  openURLBarInTab(tab, command, { text, links } = {}) {
+    let isList = command == "openLinks" && Array.isArray(links);
+    if (!lazy.useURLBar || (!isList && !isCommand(command))) {
+      return false;
+    }
+    let win = this.claimKeyPress(tab.linkedBrowser.browsingContext);
+    if (!win) {
+      return false;
+    }
+    if (isList) {
+      links = links
+        .slice(0, MAX_LINKS)
+        .filter(link => /^https?:$/.test(URL.parse(link?.url)?.protocol))
+        .map(({ title, url }) => ({ title: String(title || url), url }));
+      lazy.SurfingkeysUrlbar.open(win, {
+        list: "links",
+        links,
+        newTab: true,
+      }).catch(console.error);
+    } else {
+      text = typeof text == "string" ? text.slice(0, MAX_TEXT_LENGTH) : "";
+      this.run(win, command, 1, { text });
+    }
+    return true;
+  },
+
+  /**
+   * Asks the background page of the add-on, which stores marks and sessions.
+   *
+   * @param {string} name
+   * @param {object} [data]
+   * @returns {Promise<any>} Null if the add-on is off.
+   */
+  async askAddon(name, data) {
+    return (await this._askAddon?.(name, data)) ?? null;
+  },
+
+  setAddonListener(listener) {
+    this._askAddon = listener;
+  },
+
+  getTabHistory(win) {
+    return this._windows.get(win)?.tabHistory;
+  },
+
+  showTyped(win, typed) {
+    this._windows.get(win)?.showTyped(typed);
+  },
+
+  // For the page of the add-on that lists the keys.
+  describeCommands() {
+    return lazy.describeCommands();
   },
 
   // For the page of the add-on that edits the text of the URL bar.
