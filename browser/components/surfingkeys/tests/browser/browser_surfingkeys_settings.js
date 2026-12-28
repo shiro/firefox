@@ -113,19 +113,17 @@ add_task(async function test_edited_file() {
 
 add_task(async function test_buttons_and_switches() {
   await withPane(async find => {
-    for (let [id, page] of [
-      ["surfingkeysEdit", "pages/options.html"],
-      ["surfingkeysList", "native-pages/help.html"],
-    ]) {
-      let opened = BrowserTestUtils.waitForNewTab(gBrowser);
-      (await find(id)).click();
-      let tab = await opened;
-      let { spec } = tab.linkedBrowser.currentURI;
-      ok(spec.endsWith(page), `${id} opens ${page}`);
-      await BrowserTestUtils.switchTab(gBrowser, () =>
-        BrowserTestUtils.removeTab(tab)
-      );
-    }
+    let opened = BrowserTestUtils.waitForNewTab(gBrowser);
+    (await find("surfingkeysEdit")).click();
+    let tab = await opened;
+    let { spec } = tab.linkedBrowser.currentURI;
+    ok(spec.endsWith("pages/options.html"), "A button opens the editor");
+    await BrowserTestUtils.switchTab(gBrowser, () =>
+      BrowserTestUtils.removeTab(tab)
+    );
+    (await find("surfingkeysList")).click();
+    ok(document.querySelector(".surfingkeys-help"), "Another shows the keys");
+    EventUtils.synthesizeKey("KEY_Escape");
     for (let [id, pref] of [
       ["surfingkeysNative", "browser.surfingkeys.enabled"],
       ["surfingkeysURLBar", "browser.surfingkeys.urlbar"],
