@@ -4258,6 +4258,12 @@ function registerNativeActions(self, _response) {
             _response(message, sendResponse, { opened });
         });
     };
+    const settings = ["basicMappings", "disabledSearchAliases", "localPath", "showAdvanced", "snippets"];
+    browser.storage.local.onChanged.addListener((changes) => {
+        if (settings.some((name) => name in changes)) {
+            native.reloadConfig();
+        }
+    });
     const passBlocklist = () => browser.storage.local.get("blocklist")
         .then(({ blocklist = {} }) => native.setBlocklist(blocklist));
     browser.storage.local.onChanged.addListener((changes) => {

@@ -108,6 +108,10 @@ this.surfingkeysNative = class extends ExtensionAPI {
           Surfingkeys.finishEditing(text);
         },
 
+        async reloadConfig() {
+          await Surfingkeys.reloadConfig();
+        },
+
         async getConfigFile() {
           return Surfingkeys.configFileURL;
         },
