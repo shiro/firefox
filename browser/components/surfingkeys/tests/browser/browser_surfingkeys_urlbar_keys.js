@@ -6,6 +6,9 @@
 const { PlacesTestUtils } = ChromeUtils.importESModule(
   "resource://testing-common/PlacesTestUtils.sys.mjs"
 );
+const { PromptTestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/PromptTestUtils.sys.mjs"
+);
 const { SearchService } = ChromeUtils.importESModule(
   "moz-src:///toolkit/components/search/SearchService.sys.mjs"
 );
@@ -29,7 +32,13 @@ add_task(async function test_added_engine() {
     engines: { ex: { name: "Example", url: "https://example.com/?q={0}&a=b" } },
   });
   await withFocusedTab("about:license", async browser => {
+    let accepted = PromptTestUtils.handleNextPrompt(
+      browser,
+      { modalType: Services.prompt.MODAL_TYPE_TAB },
+      { buttonNumClick: 0 }
+    );
     type(",s");
+    await accepted;
     await TestUtils.waitForCondition(() => gURLBar.searchMode?.engineName);
     is(gURLBar.searchMode.engineName, "Example", "The user's alias works");
     let loaded = BrowserTestUtils.browserLoaded(browser);
