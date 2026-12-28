@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Synthetic</title>
+<button id="inner">Inner</button>
+<div style="height: 5000px"></div>
+<script>
+  window.clicks = [];
+  window.keys = [];
+  document.addEventListener("click", event => {
+    window.clicks.push({ id: event.target.id, isTrusted: event.isTrusted });
+  });
+  for (let type of ["keydown", "keypress", "keyup"]) {
+    window.addEventListener(
+      type,
+      event => window.keys.push(`${type}:${event.key}`),
+      true
+    );
+  }
+</script>
