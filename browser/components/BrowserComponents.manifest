@@ -36,6 +36,7 @@ category browser-before-ui-startup moz-src:///browser/modules/ASWebAuthSessionSe
 category browser-idle-startup moz-src:///browser/modules/ASWebAuthSessionService.sys.mjs ASWebAuthSessionService.removeLeftoverEphemeralContainers
 category browser-quit-application-granted moz-src:///browser/modules/ASWebAuthSessionService.sys.mjs ASWebAuthSessionService.uninit
 #endif
+category browser-before-ui-startup moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs Surfingkeys.init
 
 # Browser window lifecycle consumers
 category browser-window-before-initial-xul-layout-document-preparation moz-src:///browser/components/customizableui/BrowserCustomization.sys.mjs AutoHideMenubar.init
@@ -74,6 +75,7 @@ category browser-window-load moz-src:///browser/components/taskbartabs/TaskbarTa
 category browser-window-load chrome://browser/content/browser-pageActions.js BrowserPageActions.init
 category browser-window-load chrome://browser/content/browser-toolbarKeyNav.js ToolbarKeyboardNavigator.init
 category browser-window-load moz-src:///browser/components/customkeys/CustomKeys.sys.mjs CustomKeys.initWindow
+category browser-window-load moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs Surfingkeys.initWindow
 
 category browser-window-delayed-startup moz-src:///browser/components/contentanalysis/content/ContentAnalysis.sys.mjs ContentAnalysis.initialize
 category browser-window-delayed-startup resource:///modules/HomePage.sys.mjs HomePage.delayedStartup
@@ -145,6 +147,7 @@ category browser-window-unload chrome://browser/content/downloads/indicator.js D
 category browser-window-unload chrome://browser/content/sidebar/browser-sidebar.js SidebarController.uninit
 category browser-window-unload chrome://browser/content/browser-captivePortal.js CaptivePortalWatcher.uninit
 category browser-window-unload moz-src:///browser/components/customkeys/CustomKeys.sys.mjs CustomKeys.uninitWindow
+category browser-window-unload moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs Surfingkeys.uninitWindow
 category browser-window-unload chrome://browser/content/browser-toolbarKeyNav.js ToolbarKeyboardNavigator.uninit
 # `#<id>` suffix disambiguates multiple consumers in the same module; see
 # the comment in `browser-window-load` above.

@@ -12980,9 +12980,160 @@ let __webpack_exports__ = {};
   \****************************************/
 __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _content_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./content.js */ "./src/content_scripts/content.js");
+/* harmony import */ var _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./common/runtime.js */ "./src/content_scripts/common/runtime.js");
+/* harmony import */ var _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./common/keyboardUtils */ "./src/content_scripts/common/keyboardUtils.js");
+/* harmony import */ var _common_mode_js__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./common/mode.js */ "./src/content_scripts/common/mode.js");
 
 
-(0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)();
+
+
+
+/*
+ * The key handling in the browser itself (browser/components/surfingkeys) looks for this
+ * variable in the global of the content script, which pages can't reach, and leaves the
+ * keys of the document alone once it is true.
+ */
+function claimKeys() {
+    globalThis.surfingkeysHandlesKeys = true;
+}
+
+/*
+ * What the user's settings change about the keys of the built-in commands, as plain data.
+ * A mapping is described by the default keys with the same code, by ":name" if it came from
+ * api.nativeCommand, or by null if it is code of the user's own, which only runs here.
+ */
+let defaultCodes, defaultKeysByCode, normal, front;
+let hintCharacters, isSiteSpecific = false;
+const siteRules = [];
+const nativeCommands = new Map();
+
+function nativeCommand(name) {
+    if (!nativeCommands.has(name)) {
+        nativeCommands.set(name, () => {
+            const count = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats;
+            _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+            (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('runNativeCommand', { command: name, count });
+        });
+    }
+    return nativeCommands.get(name);
+}
+
+function getCodesByKeys() {
+    return new Map(normal.mappings.getMetas(() => true).map((meta) => [meta.word, meta.code]));
+}
+
+function describe(code) {
+    for (const [name, nativeCode] of nativeCommands) {
+        if (nativeCode === code) {
+            return ":" + name;
+        }
+    }
+    return defaultKeysByCode.has(code)
+        ? _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(defaultKeysByCode.get(code)) : null;
+}
+
+function getRemaps() {
+    const codes = getCodesByKeys();
+    const remaps = {};
+    for (const keys of new Set([...defaultCodes.keys(), ...codes.keys()])) {
+        const code = codes.get(keys);
+        if (code !== defaultCodes.get(keys)) {
+            const source = describe(code);
+            if (source !== null || defaultCodes.has(keys)) {
+                remaps[_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(keys)] = source;
+            }
+        }
+    }
+    return remaps;
+}
+
+function getNativeConfig() {
+    const { digitForRepeat, scrollStepSize, smoothScroll } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
+    return {
+        remaps: getRemaps(),
+        escapeKeys: _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].specialKeys["<Esc>"],
+        sites: siteRules,
+        options: { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll },
+    };
+}
+
+/*
+ * Mappings for some sites only are passed on as rules, on every page. If one applies here,
+ * the mappings of this page are not those of the others.
+ */
+function watchSiteMappings(api) {
+    const lookUp = (keys) => {
+        const node = normal.mappings.find(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke(keys));
+        return node && node.meta ? describe(node.meta.code) : null;
+    };
+    const watch = (name, getRule) => {
+        const original = api[name];
+        api[name] = (...args) => {
+            const { domain, ...rule } = getRule(...args);
+            if (domain) {
+                siteRules.push({ pattern: domain.source, flags: domain.flags, ...rule });
+                isSiteSpecific = isSiteSpecific
+                    || domain.test(document.location.href) || domain.test(window.origin);
+            }
+            return original(...args);
+        };
+    };
+    watch("map", (keys, source, domain) => ({ domain, keys, source: domain && lookUp(source) }));
+    watch("unmap", (keys, domain) => ({ domain, keys, source: null }));
+    watch("unmapAllExcept", (only, domain) => ({ domain, only: only || [] }));
+    watch("mapkey", (keys, annotation, code, options) => ({
+        domain: options && options.domain, keys, source: describe(code)
+    }));
+}
+
+document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("defaultSettingsLoaded"), ({ detail }) => {
+    const { api } = detail;
+    normal = detail.normal;
+    defaultCodes = getCodesByKeys();
+    defaultKeysByCode = new Map();
+    for (const [keys, code] of defaultCodes) {
+        if (!defaultKeysByCode.has(code)) {
+            defaultKeysByCode.set(code, keys);
+        }
+    }
+    watchSiteMappings(api);
+    api.nativeCommand = nativeCommand;
+    const { setCharacters } = api.Hints;
+    api.Hints.setCharacters = (characters) => {
+        hintCharacters = characters;
+        setCharacters(characters);
+    };
+});
+
+document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("userSettingsLoaded"), () => {
+    claimKeys();
+    if (window !== top) {
+        return;
+    }
+    if (!isSiteSpecific) {
+        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('setNativeConfig', { config: getNativeConfig() });
+    }
+    (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('getNativeSearch', null, ({ engine }) => {
+        if (engine && _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf.defaultSearchEngine === "g") {
+            front.addSearchAlias("ff", engine.name, engine.url);
+            _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf.defaultSearchEngine = "ff";
+            front.syncConfToUI(["defaultSearchEngine"]);
+        }
+    });
+});
+
+if (window !== top) {
+    // The key listener of a frame is in place from the start and boots the rest.
+    claimKeys();
+}
+
+(0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
+    usePdfViewer: () => {},
+    readText: () => {},
+    plugin: (modules) => {
+        front = modules.front;
+    },
+});
 
 })();
 

@@ -90,5 +90,24 @@
     "gecko": {
       "id": "surfingkeys@builtin"
     }
+  },
+  "experiment_apis": {
+    "surfingkeysNative": {
+      "schema": "experiment-apis/schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "script": "experiment-apis/api.js",
+        "events": [
+          "startup"
+        ],
+        "paths": [
+          [
+            "surfingkeysNative"
+          ]
+        ]
+      }
+    }
   }
 }
