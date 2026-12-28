@@ -42,3 +42,6 @@ If a patch no longer applies, fix it in a checkout and write it back with
 - makes the default search engine of Firefox the one of the omnibar
 - removes three CSS lines that Firefox's test for style sheets rejects
 - doesn't fetch an icon from each search engine when the omnibar is first shown
+
+`patches/0002-keep-the-lines-of-rich-editors.patch` keeps the Vim editor from adding
+empty lines in rich inputs such as the one of Slack.
