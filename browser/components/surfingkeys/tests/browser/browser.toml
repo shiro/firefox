@@ -40,6 +40,8 @@ support-files = ["file_busy.sjs", "file_slow.sjs"]
 
 ["browser_surfingkeys_scroll.js"]
 
+["browser_surfingkeys_settings.js"]
+
 ["browser_surfingkeys_synthetic.js"]
 
 ["browser_surfingkeys_tabs.js"]
