@@ -21,6 +21,8 @@ MOZ_SRC_FILES += [
 
 JAR_MANIFESTS += ["jar.mn"]
 
+TESTING_JS_MODULES += ["tests/SurfingkeysTestUtils.sys.mjs"]
+
 BROWSER_CHROME_MANIFESTS += ["tests/browser/browser.toml"]
 
 with Files("**"):

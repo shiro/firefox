@@ -27,6 +27,13 @@ function getTextFocusEvents() {
   });
 }
 
+add_setup(async () => {
+  const { SurfingkeysTestUtils } = ChromeUtils.importESModule(
+    "resource://testing-common/SurfingkeysTestUtils.sys.mjs"
+  );
+  await SurfingkeysTestUtils.letPagesFocusFields(registerCleanupFunction);
+});
+
 /**
  * Test that when a picker panel is opened by an input
  * the input is not blurred
