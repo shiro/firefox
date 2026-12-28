@@ -573,13 +573,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
   }
 
   // As in Surfingkeys, so that the keys can be used on pages that focus a field
-  // themselves. The page gets the key first, and the next key no longer goes to
-  // the field.
+  // themselves. The page gets the key first and can use it for something else,
+  // such as closing a list.
   #leaveField({ composedTarget }) {
     if (Element.isInstance(composedTarget)) {
       this.contentWindow.addEventListener(
         "keydown",
-        () => composedTarget.blur(),
+        ({ defaultPrevented }) => defaultPrevented || composedTarget.blur(),
         { mozSystemGroup: true, once: true }
       );
     }
