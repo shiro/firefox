@@ -8,6 +8,9 @@ support-files = [
 
 ["browser_surfingkeys_addon.js"]
 
+["browser_surfingkeys_areas.js"]
+support-files = ["file_areas.html"]
+
 ["browser_surfingkeys_commands.js"]
 
 ["browser_surfingkeys_config.js"]
@@ -21,6 +24,12 @@ support-files = [
 ["browser_surfingkeys_keymap.js"]
 
 ["browser_surfingkeys_lists.js"]
+
+["browser_surfingkeys_loading.js"]
+support-files = ["file_slow.sjs"]
+
+["browser_surfingkeys_marks.js"]
+support-files = ["file_busy.sjs", "file_slow.sjs"]
 
 ["browser_surfingkeys_scroll.js"]
 
