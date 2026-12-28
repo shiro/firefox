@@ -150,3 +150,23 @@ add_task(async function test_no_frame_without_use() {
     );
   });
 });
+
+add_task(async function test_editable_document() {
+  await withFocusedTab(SYNTHETIC_PAGE, async browser => {
+    await waitForClaim(browser);
+    await SpecialPowers.spawn(browser, [], () => {
+      content.document.designMode = "on";
+      content.getSelection().collapse(content.document.body, 0);
+    });
+    type("ijx");
+    await SpecialPowers.spawn(browser, [], () =>
+      ContentTaskUtils.waitForCondition(() =>
+        content.document.body.textContent.includes("jx")
+      )
+    );
+    ok(
+      browser.isConnected,
+      "After i, keys are typed into an editable document"
+    );
+  });
+});

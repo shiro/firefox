@@ -1026,6 +1026,7 @@ function isEditable(element) {
         && !element.disabled && (element.localName === 'textarea'
         || element.localName === 'select'
         || element.isContentEditable
+        || (element.ownerDocument || element).designMode === 'on'
         || (element.matches && element.matches(_runtime_js__WEBPACK_IMPORTED_MODULE_2__.runtime.conf.editableSelector))
         || (element.localName === 'input' && /^(?!button|checkbox|file|hidden|image|radio|reset|submit)/i.test(element.type)));
 }

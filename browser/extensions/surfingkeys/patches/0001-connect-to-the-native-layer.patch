@@ -1,5 +1,5 @@
 diff --git a/src/background/firefox.js b/src/background/firefox.js
-index 5a1cf12..511dac4 100644
+index 5a1cf12..116b543 100644
 --- a/src/background/firefox.js
 +++ b/src/background/firefox.js
 @@ -9,7 +9,12 @@ import {
@@ -133,8 +133,26 @@ index 5a1cf12..511dac4 100644
              _response(message, sendResponse, {
                  containers: containers
              });
+@@ -65,7 +147,17 @@ function getLatestHistoryItem(text, maxResults, cb) {
+     });
+ }
+ 
++// A message to a tab without the content script ends up in the browser console.
++const tabsWithContentScript = new Set();
++chrome.runtime.onMessage.addListener((message, { tab }) => {
++    if (tab) {
++        tabsWithContentScript.add(tab.id);
++    }
++});
++chrome.tabs.onRemoved.addListener((tabId) => tabsWithContentScript.delete(tabId));
++
+ start({
++    hasContentScript: (tabId) => tabsWithContentScript.has(tabId),
+     name: "Firefox",
+     detectTabTitleChange: true,
+     getLatestHistoryItem,
 diff --git a/src/background/start.js b/src/background/start.js
-index 43b2cef..9b512c8 100644
+index 43b2cef..c4e14a5 100644
 --- a/src/background/start.js
 +++ b/src/background/start.js
 @@ -9,6 +9,12 @@ function request(url, onReady, headers, data, onException) {
@@ -150,8 +168,13 @@ index 43b2cef..9b512c8 100644
      fetch(url, {
          method: (data !== undefined) ? "POST" : "GET",
          headers,
-@@ -508,7 +514,7 @@ function start(browser) {
+@@ -506,9 +512,12 @@ function start(browser) {
+     }
+ 
      function sendTabMessage(tabId, frameId, message) {
++        if (browser.hasContentScript && !browser.hasContentScript(tabId)) {
++            return;
++        }
          const opts = (frameId === -1) ? undefined : {frameId: frameId};
          // use catch to suppress Uncaught (in promise) Error on sending message to unsupported tabs like chrome://
 -        const p = chrome.tabs.sendMessage(tabId, message, opts);
@@ -159,6 +182,18 @@ index 43b2cef..9b512c8 100644
          if (p) {
              p.catch((e) => {});
          }
+diff --git a/src/content_scripts/common/utils.js b/src/content_scripts/common/utils.js
+index 7ed919f..5b7e849 100644
+--- a/src/content_scripts/common/utils.js
++++ b/src/content_scripts/common/utils.js
+@@ -395,6 +395,7 @@ function isEditable(element) {
+         && !element.disabled && (element.localName === 'textarea'
+         || element.localName === 'select'
+         || element.isContentEditable
++        || (element.ownerDocument || element).designMode === 'on'
+         || (element.matches && element.matches(runtime.conf.editableSelector))
+         || (element.localName === 'input' && /^(?!button|checkbox|file|hidden|image|radio|reset|submit)/i.test(element.type)));
+ }
 diff --git a/src/content_scripts/content.js b/src/content_scripts/content.js
 index 4428c6a..0fa7d01 100644
 --- a/src/content_scripts/content.js

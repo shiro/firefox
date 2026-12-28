@@ -115,6 +115,12 @@ add_task(async function test_marks() {
     type("'w");
     await TestUtils.waitForCondition(() => gBrowser.selectedTab != tab);
     let web = gBrowser.selectedTab;
+    await TestUtils.waitForCondition(
+      () =>
+        web.linkedBrowser.currentURI.spec == SYNTHETIC_PAGE &&
+        !web.hasAttribute("busy"),
+      "'w opens the page of the mark"
+    );
     await waitForClaim(web.linkedBrowser);
     await SimpleTest.promiseFocus(web.linkedBrowser);
     type("'a");
