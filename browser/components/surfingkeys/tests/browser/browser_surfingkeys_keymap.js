@@ -83,7 +83,13 @@ add_task(function test_invalid() {
     );
   }
   Surfingkeys.setConfig({
-    remaps: { a: "r", b: ":eval", c: ":toString", ["e".repeat(100)]: "r" },
+    remaps: {
+      a: "r",
+      B: ":eval",
+      o1: ":searchWith:a b",
+      c: ":toString",
+      ["e".repeat(100)]: "r",
+    },
   });
   Assert.deepEqual(
     buildKeymap(Surfingkeys.config),

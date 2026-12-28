@@ -15,6 +15,9 @@ api.mapkey(",p", "Previous tab", api.nativeCommand("previousTab"));
 api.map(",l", "G", /^about:license/);
 api.unmap("yy", /example\\.org/);
 api.map("<Ctrl-[>", "<Esc>");
+api.cmap("<Ctrl-j>", "<Tab>");
+api.addSearchAlias("q", "Example", "https://example.com/?q=");
+api.map(",o", "oq");
 api.Hints.setCharacters("1234567890");
 settings.scrollStepSize = 30;
 `;
@@ -53,7 +56,15 @@ add_task(async function test_file_from_pref() {
     is(getKeymap("about:license")[",l"], "scrollBottom", "The site has it");
     is(keymap.yy, "copyURL", "An unmap for other sites");
     is(getKeymap("https://example.org/").yy, undefined, "The site lacks it");
-    let { escapeKeys, options } = Surfingkeys.config;
+    is(keymap.oq, "searchWithInNewTab:q", "The key of a search alias");
+    is(keymap[",o"], "searchWithInNewTab:q", "map from that key");
+    let { engines, escapeKeys, options, urlbarKeys } = Surfingkeys.config;
+    Assert.deepEqual(
+      engines,
+      { q: { name: "Example", url: "https://example.com/?q=" } },
+      "addSearchAlias"
+    );
+    is(urlbarKeys["<Ctrl-j>"], "<Tab>", "cmap");
     ok(escapeKeys.includes("<Ctrl-[>"), "Another key for Escape");
     is(options.hintCharacters, "1234567890", "Hint characters");
     is(options.scrollStepSize, 30, "Scroll step");

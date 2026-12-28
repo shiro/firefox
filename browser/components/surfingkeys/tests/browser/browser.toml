@@ -22,3 +22,7 @@ support-files = [
 ["browser_surfingkeys_synthetic.js"]
 
 ["browser_surfingkeys_tabs.js"]
+
+["browser_surfingkeys_urlbar.js"]
+
+["browser_surfingkeys_urlbar_keys.js"]
