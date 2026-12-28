@@ -432,24 +432,15 @@ __webpack_require__.r(__webpack_exports__);
         }
     };
 
-    function getURIPath(fn) {
-        // `<native>` names the file the native app reads rather than a location
-        // this page can resolve, so it must reach the background verbatim.
-        if (fn === _common_utils_js__WEBPACK_IMPORTED_MODULE_0__.NATIVE_LOCAL_PATH) {
-            return fn;
-        }
-        if (fn.length && !/^\w+:\/\/\w+/i.test(fn) && fn.indexOf('file:///') === -1) {
-            fn = fn.replace(/\\/g, '/');
-            if (fn[0] === '/') {
-                fn = fn.substr(1);
-            }
-            fn = "file:///" + fn;
-        }
-        return fn;
-    }
-    function saveSettings() {
+    async function saveSettings() {
         var settingsCode = mappingsEditor.getValue();
-        var localPath = getURIPath(localPathInput.value.trim());
+        var localPath;
+        try {
+            localPath = await browser.surfingkeysNative.setConfigFile(localPathInput.value.trim());
+        } catch (e) {
+            showBanner(e.message, 5000);
+            return;
+        }
         if (localPath.length && localPath !== localPathSaved) {
             RUNTIME('loadSettingsFromUrl', {
                 url: localPath
@@ -460,6 +451,7 @@ __webpack_require__.r(__webpack_exports__);
                 renderKeyMappings(res);
                 if (res.snippets && res.snippets.length) {
                     localPathSaved = localPath;
+                    showAdvanced(true);
                     mappingsEditor.setValue(res.snippets, -1);
                 } else if (settingsCode === "") {
                     mappingsEditor.setValue(sample, -1);

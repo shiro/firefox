@@ -1061,6 +1061,25 @@ let JSWINDOWACTORS = {
     remoteTypes: ["privilegedabout"],
   },
 
+  Surfingkeys: {
+    parent: {
+      esModuleURI:
+        "moz-src:///browser/components/surfingkeys/SurfingkeysParent.sys.mjs",
+    },
+    child: {
+      esModuleURI:
+        "moz-src:///browser/components/surfingkeys/SurfingkeysChild.sys.mjs",
+      events: {
+        keydown: { capture: true },
+        keyup: { capture: true, createActor: false },
+      },
+    },
+    allFrames: true,
+    messageManagerGroups: ["browsers"],
+    enablePreference: "browser.surfingkeys.enabled",
+    safeForUntrustedWebProcess: true,
+  },
+
   SwitchDocumentDirection: {
     child: {
       esModuleURI: "resource:///actors/SwitchDocumentDirectionChild.sys.mjs",

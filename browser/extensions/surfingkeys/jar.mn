@@ -4,3 +4,4 @@
 
 browser.jar:
     builtin-addons/surfingkeys/ (extension/**)
+    builtin-addons/surfingkeys/experiment-apis/ (experiment-apis/**)

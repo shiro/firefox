@@ -1,0 +1,226 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import {
+  clampCount,
+  isCommand,
+  SCROLL_COMMANDS,
+} from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
+import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs";
+
+const lazy = {};
+
+ChromeUtils.defineESModuleGetters(lazy, {
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
+});
+
+const MAX_HINTS_PER_FRAME = 2000;
+const COLLECT_TIMEOUT_MS = 500;
+
+const gSessions = new WeakMap();
+
+// The label scheme of hints.js in Surfingkeys.
+function generateLabels(total) {
+  let { hintCharacters } = Surfingkeys.config.options;
+  let labels = [""];
+  let offset = 0;
+  while (labels.length - offset < total || offset == 0) {
+    let prefix = labels[offset++];
+    for (let character of hintCharacters) {
+      labels.push(prefix + character);
+    }
+  }
+  return labels.slice(offset, offset + total);
+}
+
+/**
+ * Link hints across all the frames of one tab. The frames find and draw their
+ * own elements; the labels and the typed prefix are kept here.
+ */
+export class HintSession {
+  #browser;
+  #frames = [];
+  #isReady = false;
+  #labels = [];
+  #prefix = "";
+  #queue = [];
+  #where;
+
+  static start(browser, where) {
+    this.get(browser)?.end();
+    let session = new HintSession(browser, where);
+    gSessions.set(browser, session);
+    session.#collect().catch(ex => {
+      console.error(ex);
+      session.end();
+    });
+  }
+
+  // Used by tests.
+  getLabel(index) {
+    return this.#isReady ? this.#labels[index] : null;
+  }
+
+  static get(browser) {
+    return gSessions.get(browser);
+  }
+
+  constructor(browser, where) {
+    this.#browser = browser;
+    this.#where = where;
+  }
+
+  async #collect() {
+    let actors = this.#browser.browsingContext
+      .getAllBrowsingContextsInSubtree()
+      .map(context => {
+        try {
+          return context.currentWindowGlobal?.getActor("Surfingkeys");
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    this.#frames = actors.map(actor => ({ actor, first: 0, count: 0 }));
+
+    let counts = await Promise.all(actors.map(actor => this.#ask(actor)));
+    if (gSessions.get(this.#browser) != this) {
+      return;
+    }
+    let total = 0;
+    counts.forEach((count, index) => {
+      this.#frames[index].first = total;
+      this.#frames[index].count = count;
+      total += count;
+    });
+    if (!total) {
+      this.end();
+      return;
+    }
+    if (total == 1) {
+      this.#activate(0);
+      return;
+    }
+    this.#labels = generateLabels(total);
+    for (let { actor, first, count } of this.#frames) {
+      this.#send(actor, "ShowHints", {
+        labels: this.#labels.slice(first, first + count),
+      });
+    }
+    this.#isReady = true;
+    this.#queue.splice(0).forEach(key => this.press(key));
+  }
+
+  async #ask(actor) {
+    let { promise: timeout, resolve } = Promise.withResolvers();
+    lazy.setTimeout(resolve, COLLECT_TIMEOUT_MS);
+    let count = await Promise.race([
+      actor.sendQuery("CollectHints").catch(() => 0),
+      timeout,
+    ]);
+    return Number.isInteger(count)
+      ? Math.min(Math.max(count, 0), MAX_HINTS_PER_FRAME)
+      : 0;
+  }
+
+  // Frames can go away at any time.
+  #send(actor, name, data) {
+    try {
+      actor.sendAsyncMessage(name, data);
+    } catch {}
+  }
+
+  #activate(index) {
+    let frame = this.#frames.find(
+      ({ first, count }) => index >= first && index < first + count
+    );
+    this.#send(frame.actor, "ActivateHint", {
+      index: index - frame.first,
+      where: this.#where,
+    });
+    this.#frames = this.#frames.filter(other => other != frame);
+    this.end();
+  }
+
+  press(key) {
+    if (gSessions.get(this.#browser) != this) {
+      return;
+    }
+    if (!this.#isReady) {
+      this.#queue.push(key);
+      return;
+    }
+    if (key == "<Backspace>") {
+      this.#prefix = this.#prefix.slice(0, -1);
+    } else {
+      this.#prefix += key.toLowerCase();
+    }
+    let index = this.#labels.indexOf(this.#prefix);
+    if (index != -1) {
+      this.#activate(index);
+      return;
+    }
+    if (!this.#labels.some(label => label.startsWith(this.#prefix))) {
+      this.end();
+      return;
+    }
+    for (let { actor } of this.#frames) {
+      this.#send(actor, "FilterHints", { prefix: this.#prefix });
+    }
+  }
+
+  end() {
+    if (gSessions.get(this.#browser) != this) {
+      return;
+    }
+    gSessions.delete(this.#browser);
+    for (let { actor } of this.#frames) {
+      this.#send(actor, "HideHints");
+    }
+  }
+}
+
+/**
+ * Nothing that arrives here is trusted. A message only does something if it
+ * names a known command and follows a real key press in the selected tab.
+ */
+export class SurfingkeysParent extends JSWindowActorParent {
+  receiveMessage({ name, data }) {
+    let browser = this.browsingContext.top.embedderElement;
+    switch (name) {
+      case "Command": {
+        let command = data?.command;
+        if (!isCommand(command) || Object.hasOwn(SCROLL_COMMANDS, command)) {
+          return;
+        }
+        let win = Surfingkeys.claimKeyPress(this.browsingContext);
+        if (win) {
+          Surfingkeys.run(win, command, clampCount(data.count));
+        } else {
+          this.sendAsyncMessage("HideHints");
+        }
+        break;
+      }
+      case "HintKey": {
+        let key = data?.key;
+        if (typeof key != "string" || key.length > 32) {
+          return;
+        }
+        if (
+          HintSession.get(browser) &&
+          Surfingkeys.claimKeyPress(this.browsingContext)
+        ) {
+          HintSession.get(browser).press(key);
+        } else {
+          this.sendAsyncMessage("HideHints");
+        }
+        break;
+      }
+      case "CancelHints":
+        HintSession.get(browser)?.end();
+        this.sendAsyncMessage("HideHints");
+        break;
+    }
+  }
+}
