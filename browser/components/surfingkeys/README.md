@@ -85,6 +85,29 @@ An area is scrolled if the user has chosen it with `cs` or `;fs`, until they cli
 move the focus elsewhere or the area goes away. Otherwise it is the one around the
 focus or the last click, then the document, then the largest area.
 
+## Find and visual mode
+
+On pages with the add-on these are its own, since its visual mode can carry code of
+the user's. Everywhere else they are here, with the same behavior: a test runs the
+same steps on a web page with the add-on, one without it, an about: page and a PDF.
+
+- `SurfingkeysFind.sys.mjs` is the prompt. It is part of the browser window, so no
+  page can read or change what is typed. Past searches are those of the add-on.
+- `SurfingkeysVisual.sys.mjs` runs in the document: the search, the caret, the keys
+  in `VISUAL_KEYS`. The caret is anonymous content and the marks are a kind of
+  selection that only the browser can use, so the page's DOM doesn't change.
+- `SurfingkeysFind.worker.js` runs the regular expression. It is stopped after
+  1.5 seconds, so a slow one can't block the page.
+- `SurfingkeysText.sys.mjs` says what the text is. An ordinary document is searched by
+  text node, like in Surfingkeys, so a match can't go over the edge of a link or a
+  bold word. A PDF is searched by page: the text comes from `pdfDocument` of the
+  viewer, including pages that are not drawn, and `textDivs` leads from there to the
+  nodes once a page is drawn. In a PDF a space in the pattern also matches the end
+  of a line.
+
+The add-on sends changes made with `vmap` and `vunmap` as `visualRemaps`, in the
+same form as `remaps`.
+
 ## Focus
 
 The parent process learns about focus changes in a page late, so it never decides

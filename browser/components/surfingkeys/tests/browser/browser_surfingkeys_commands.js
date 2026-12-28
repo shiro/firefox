@@ -112,44 +112,6 @@ add_task(async function test_hints_and_links() {
   });
 });
 
-add_task(async function test_find() {
-  await withFocusedTab(KEYS_PAGE, async browser => {
-    let findBar = await gFindBarPromise(browser);
-    type("/");
-    await TestUtils.waitForCondition(() => !findBar.hidden);
-    EventUtils.sendString("words");
-    await TestUtils.waitForCondition(() => findBar._findField.value == "words");
-    EventUtils.synthesizeKey("KEY_Escape");
-    await SimpleTest.promiseFocus(browser);
-    let getOffset = () =>
-      SpecialPowers.spawn(browser, [], () => {
-        let selection = content.getSelection();
-        return selection.rangeCount ? selection.getRangeAt(0).startOffset : -1;
-      });
-    let first = "Some ".length;
-    let second = "Some words, then some more ".length;
-    await TestUtils.waitForCondition(async () => (await getOffset()) == first);
-    // Once the find bar is closed, the first try stays at the same match, as it
-    // does with F3.
-    let goTo = (key, offset) =>
-      TestUtils.waitForCondition(async () => {
-        if ((await getOffset()) == offset) {
-          return true;
-        }
-        type(key);
-        return false;
-      }, `${key} goes to the match at ${offset}`);
-    await goTo("n", second);
-    await goTo("N", first);
-    ok(true, "n and N go through the matches");
-    findBar.close();
-  });
-});
-
-function gFindBarPromise(browser) {
-  return gBrowser.getFindBar(gBrowser.getTabForBrowser(browser));
-}
-
 add_task(async function test_url_and_bookmark() {
   await withFocusedTab(`${KEYS_PAGE}?query#hash`, async browser => {
     let url = browser.currentURI.spec;
