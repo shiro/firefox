@@ -22,18 +22,24 @@ const HIGHLIGHT_STYLE = `
   background: rgb(0 96 223 / 0.1);
   pointer-events: none;
 `;
-// Longer than the browser takes for a smooth scroll of any length.
+// Where the browser does the smooth scrolling, longer than any takes.
 const SMOOTH_SCROLL_MS = 1000;
+
+// As in Surfingkeys.
+const getDuration = distance =>
+  Math.max(100, 20 * Math.log(Math.abs(distance)));
 
 /**
  * Scrolls one document with its focused, chosen or largest scrollable area.
  */
 export class SurfingkeysScroller {
+  // The smooth scrolling under way.
+  #animation = null;
   // An area the user has chosen, and what had the focus at that time.
   #chosen = null;
   #highlight = null;
   #largest = null;
-  // Where the smooth scrolling under way will end.
+  // Where the browser's own smooth scrolling will end.
   #pending = null;
   #window;
 
@@ -48,6 +54,7 @@ export class SurfingkeysScroller {
   }
 
   set position({ scrollLeft, scrollTop }) {
+    this.#animation = null;
     this.#find()?.scrollTo({
       left: scrollLeft,
       top: scrollTop,
@@ -58,15 +65,30 @@ export class SurfingkeysScroller {
   /**
    * @param {string} command
    * @param {number} count
-   * @param {{scrollStepSize: number, smoothScroll: boolean}} options
+   * @param {object} options
+   * @param {number} options.scrollFriction
+   *   The number of frames to wait before a held key goes on scrolling.
+   * @param {number} options.scrollStepSize
+   * @param {boolean} options.smoothScroll
+   * @param {{code: string, repeat: boolean}} [key]
+   *   The key that is down, which goes on scrolling until release is called.
    */
-  scroll(command, count, { scrollStepSize, smoothScroll }) {
+  scroll(
+    command,
+    count,
+    { scrollFriction, scrollStepSize, smoothScroll },
+    key
+  ) {
     let { lines, pages, isHorizontal, isRatio } = SCROLL_COMMANDS[command];
     let area = this.#find(isHorizontal);
     if (!area) {
       return;
     }
     let property = isHorizontal ? "scrollLeft" : "scrollTop";
+    let isRelative = !isRatio && Number.isFinite(pages ?? lines);
+    if (key?.repeat && isRelative && this.#isGliding(area, property)) {
+      return;
+    }
     let min = area[`${property}Min`];
     let max = area[`${property}Max`];
     count = clampCount(count);
@@ -82,7 +104,20 @@ export class SurfingkeysScroller {
     }
     target = Math.min(Math.max(target, min), max);
     let isSmooth =
-      smoothScroll && Services.prefs.getBoolPref("general.smoothScroll", true);
+      smoothScroll &&
+      Services.prefs.getBoolPref("general.smoothScroll", true) &&
+      !this.#window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Each step of an animation would snap back to where it started.
+    let snaps = this.#window.getComputedStyle(area).scrollSnapType != "none";
+    if (isSmooth && !snaps) {
+      this.#animate(area, property, target, {
+        friction: scrollFriction,
+        heldKey: isRelative ? key?.code : null,
+        isRelative,
+      });
+      return;
+    }
+    this.#animation = null;
     this.#pending = isSmooth
       ? { area: new WeakRef(area), property, target, time: ChromeUtils.now() }
       : null;
@@ -92,8 +127,101 @@ export class SurfingkeysScroller {
     });
   }
 
-  // Keys that are pressed or repeated during smooth scrolling add up.
+  /**
+   * Has to be called when a key is no longer down.
+   *
+   * @param {string} code
+   */
+  release(code) {
+    if (this.#animation?.heldKey == code) {
+      this.#animation.heldKey = null;
+    }
+  }
+
+  #isAnimating(area, property) {
+    let animation = this.#animation;
+    return animation?.area == area && animation.property == property;
+  }
+
+  #isGliding(area, property) {
+    return this.#isAnimating(area, property) && !!this.#animation.heldKey;
+  }
+
+  // Moves at an even speed, as Surfingkeys does.
+  #animate(area, property, target, options) {
+    let isRunning = this.#isAnimating(area, property);
+    let position = isRunning ? this.#animation.position : area[property];
+    let distance = target - position;
+    if (!distance) {
+      this.#animation = null;
+      return;
+    }
+    let animation = {
+      area,
+      property,
+      target,
+      position,
+      seen: area[property],
+      speed: distance / getDuration(distance),
+      time: isRunning ? this.#animation.time : ChromeUtils.now(),
+      waited: 0,
+      ...options,
+    };
+    this.#animation = animation;
+    this.#window.requestAnimationFrame(() => this.#step(animation));
+  }
+
+  #step(animation) {
+    if (animation != this.#animation) {
+      return;
+    }
+    let { area, property, speed } = animation;
+    let min = area[`${property}Min`];
+    let max = area[`${property}Max`];
+    let now = ChromeUtils.now();
+    // The mouse wheel or a page that still loads can have moved it as well.
+    let moved = area[property] - animation.seen;
+    animation.position += moved + speed * (now - animation.time);
+    animation.time = now;
+    if (animation.isRelative) {
+      animation.target += moved;
+    }
+    let isDone = (animation.target - animation.position) * speed <= 0;
+    if (isDone) {
+      if (!animation.heldKey || !this.#window.document.hasFocus()) {
+        animation.position = animation.target;
+      } else {
+        isDone = false;
+        if (animation.waited < animation.friction) {
+          animation.waited++;
+          animation.position = animation.target;
+        } else {
+          animation.target = animation.position;
+        }
+      }
+    }
+    let end = speed > 0 ? max : min;
+    if ((end - animation.position) * speed <= 0) {
+      animation.position = end;
+      isDone = true;
+    }
+    area.scrollTo({
+      [property == "scrollLeft" ? "left" : "top"]: animation.position,
+      behavior: "instant",
+    });
+    animation.seen = area[property];
+    if (isDone) {
+      this.#animation = null;
+    } else {
+      this.#window.requestAnimationFrame(() => this.#step(animation));
+    }
+  }
+
+  // Keys that are pressed during smooth scrolling add up.
   #getStart(area, property) {
+    if (this.#isAnimating(area, property)) {
+      return this.#animation.target;
+    }
     let pending = this.#pending;
     return pending?.area.deref() == area &&
       pending.property == property &&
