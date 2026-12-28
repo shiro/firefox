@@ -155,13 +155,6 @@
         "description": "Returns the name and cookieStoreId of each container tab type. The permission contextualIdentities would turn containers on for all users.",
         "async": true,
         "parameters": []
-      },
-      {
-        "name": "describeCommands",
-        "type": "function",
-        "description": "Returns the name, description and keys of each built-in command.",
-        "async": true,
-        "parameters": []
       }
     ],
     "events": [

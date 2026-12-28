@@ -31,8 +31,8 @@ with links of the user's own. Set `browser.surfingkeys.urlbar` to false to have 
 omnibar back. It is still used for word translation, containers, the chat with a
 language model and lists with an `onEnter` function of the user's own.
 
-`?` on a page without the add-on opens `native-pages/help.html`, which lists every
-command of this directory with its keys and its name.
+`?` on a page without the add-on shows every command of this directory with its keys
+and its name, over the page (`SurfingkeysHelp.sys.mjs`).
 
 `browser.surfingkeys.enabled` turns the native layer off at runtime. The add-on is
 not affected.

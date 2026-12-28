@@ -33,8 +33,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   COMMANDS:
     "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
-  describeCommands:
-    "moz-src:///browser/components/surfingkeys/SurfingkeysLists.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   SurfingkeysEngines:
     "moz-src:///browser/components/surfingkeys/SurfingkeysEngines.sys.mjs",
@@ -816,11 +814,6 @@ export const Surfingkeys = {
 
   showTyped(win, typed, isStatus) {
     this._windows.get(win)?.showTyped(typed, isStatus);
-  },
-
-  // For the page of the add-on that lists the keys.
-  describeCommands() {
-    return lazy.describeCommands();
   },
 
   // For the page of the add-on that edits the text of the URL bar.

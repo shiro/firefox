@@ -81,10 +81,6 @@ this.surfingkeysNative = class extends ExtensionAPI {
           );
         },
 
-        async describeCommands() {
-          return Surfingkeys.describeCommands();
-        },
-
         onRequest: new ExtensionCommon.EventManager({
           context,
           name: "surfingkeysNative.onRequest",
