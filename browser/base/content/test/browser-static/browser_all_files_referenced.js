@@ -133,6 +133,9 @@ var gExceptionPaths = [
   // The webcompat add-on.
   "resource://builtin-addons/webcompat/",
 
+  // The Surfingkeys add-on.
+  "resource://builtin-addons/surfingkeys/",
+
   // The newtab add-on
   "resource://builtin-addons/newtab/",
   "resource://newtab/",
