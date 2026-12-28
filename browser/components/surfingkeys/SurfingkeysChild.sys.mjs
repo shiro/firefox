@@ -74,6 +74,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #isHinting = false;
   #isPassingThrough = false;
   // Until when keys belong to the prompt that the parent is opening.
+  #keptField = null;
   #promptDeadline = 0;
   #restore = null;
   #options = null;
@@ -302,6 +303,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
       }
       if (sequence.isEscape(key) && !event.isComposing) {
         this.#leaveField(event);
+      } else {
+        this.#keptField = null;
       }
       return;
     }
@@ -579,12 +582,19 @@ export class SurfingkeysChild extends JSWindowActorChild {
 
   // As in Surfingkeys, so that the keys can be used on pages that focus a field
   // themselves. The page gets the key first and can use it for something else,
-  // such as closing a list.
+  // such as closing a list. A second Escape leaves the field in any case.
   #leaveField({ composedTarget }) {
     if (Element.isInstance(composedTarget)) {
       this.contentWindow.addEventListener(
         "keydown",
-        ({ defaultPrevented }) => defaultPrevented || composedTarget.blur(),
+        ({ defaultPrevented }) => {
+          if (defaultPrevented && this.#keptField !== composedTarget) {
+            this.#keptField = composedTarget;
+            return;
+          }
+          this.#keptField = null;
+          composedTarget.blur();
+        },
         { mozSystemGroup: true, once: true }
       );
     }
