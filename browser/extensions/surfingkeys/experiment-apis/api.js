@@ -43,6 +43,13 @@ this.surfingkeysNative = class extends ExtensionAPI {
           Surfingkeys.runInTab(tabManager.get(tabId).nativeTab, command, count);
         },
 
+        async openURLBar(tabId, command) {
+          return Surfingkeys.openURLBarInTab(
+            tabManager.get(tabId).nativeTab,
+            command
+          );
+        },
+
         async getConfigFile() {
           return Surfingkeys.configFileURL;
         },

@@ -1,5 +1,5 @@
 diff --git a/src/background/firefox.js b/src/background/firefox.js
-index 5a1cf12..2c1c381 100644
+index 5a1cf12..d5236bf 100644
 --- a/src/background/firefox.js
 +++ b/src/background/firefox.js
 @@ -9,7 +9,12 @@ import {
@@ -16,7 +16,7 @@ index 5a1cf12..2c1c381 100644
          var localSavedAt = localSet.savedAt || 0;
          extendObject(rawSet, localSet);
          var subset = getSubSettings(rawSet, keys);
-@@ -41,7 +46,23 @@ function _getContainerName(self, _response) {
+@@ -41,7 +46,28 @@ function _getContainerName(self, _response) {
      };
  }
  
@@ -27,6 +27,11 @@ index 5a1cf12..2c1c381 100644
 +    };
 +    self.runNativeCommand = function (message, sender) {
 +        native.runCommand(sender.tab.id, message.command, message.count);
++    };
++    self.openURLBar = function (message, sender, sendResponse) {
++        native.openURLBar(sender.tab.id, message.command).then((opened) => {
++            _response(message, sendResponse, { opened });
++        });
 +    };
 +    self.getNativeSearch = function (message, sender, sendResponse) {
 +        native.getDefaultSearch(!!sender.tab?.incognito).then((engine) => {
@@ -58,10 +63,10 @@ index 43b2cef..9c712e7 100644
          method: (data !== undefined) ? "POST" : "GET",
          headers,
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..382915a 100644
+index 509c280..c823b33 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,151 @@
+@@ -1,3 +1,227 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -85,6 +90,7 @@ index 509c280..382915a 100644
 +let defaultCodes, defaultKeysByCode, normal, front;
 +let hintCharacters, isSiteSpecific = false;
 +const siteRules = [];
++const engines = {}, urlbarKeys = {};
 +const nativeCommands = new Map();
 +
 +function nativeCommand(name) {
@@ -133,6 +139,8 @@ index 509c280..382915a 100644
 +        remaps: getRemaps(),
 +        escapeKeys: Mode.specialKeys["<Esc>"],
 +        sites: siteRules,
++        engines,
++        urlbarKeys,
 +        options: { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll },
 +    };
 +}
@@ -166,6 +174,77 @@ index 509c280..382915a 100644
 +    }));
 +}
 +
++function watchSearchAliases(api) {
++    const { addSearchAlias, cmap } = api;
++    api.addSearchAlias = (alias, prompt, url, ...rest) => {
++        addSearchAlias(alias, prompt, url, ...rest);
++        engines[alias] = { name: prompt, url };
++        // The mapping that the original function has just added for the alias.
++        const node = normal.mappings.find(KeyboardUtils.encodeKeystroke("o" + alias));
++        if (node && node.meta) {
++            nativeCommands.set("searchWithInNewTab:" + alias, node.meta.code);
++        }
++    };
++    api.cmap = (keys, source, domain, annotation) => {
++        if (!domain) {
++            urlbarKeys[keys] = source;
++        }
++        cmap(keys, source, domain, annotation);
++    };
++}
++
++/*
++ * What the omnibar shows is shown by the URL bar of the browser, except for what it doesn't
++ * know. The omnibar is still used if the browser says that the user prefers it.
++ */
++function getURLBarCommand({ type, tabbed = true, extra, pref }) {
++    if (pref) {
++        return null;
++    }
++    const suffix = tabbed ? "InNewTab" : "";
++    switch (type) {
++        case "URLs":
++            return "openURL" + suffix;
++        case "Bookmarks":
++            return "searchBookmarks" + suffix;
++        case "History":
++            return "searchHistory" + suffix;
++        case "RecentlyClosed":
++            return "searchClosedTabs" + suffix;
++        case "SearchEngine":
++            return "searchWith" + suffix + ":" + extra;
++        case "Tabs":
++            return "pickTab";
++    }
++    return null;
++}
++
++function useURLBar(front) {
++    const { openOmnibar, chooseTab } = front;
++    const open = (command, fallback) => {
++        RUNTIME('openURLBar', { command }, (response) => {
++            if (!response || !response.opened) {
++                fallback();
++            }
++        });
++    };
++    front.openOmnibar = (args) => {
++        const command = getURLBarCommand(args);
++        if (command) {
++            open(command, () => openOmnibar(args));
++        } else {
++            openOmnibar(args);
++        }
++    };
++    front.chooseTab = () => {
++        if (normal.repeats !== "") {
++            chooseTab();
++        } else {
++            open("pickTab", chooseTab);
++        }
++    };
++}
++
 +document.addEventListener(skEventName("defaultSettingsLoaded"), ({ detail }) => {
 +    const { api } = detail;
 +    normal = detail.normal;
@@ -177,6 +256,7 @@ index 509c280..382915a 100644
 +        }
 +    }
 +    watchSiteMappings(api);
++    watchSearchAliases(api);
 +    api.nativeCommand = nativeCommand;
 +    const { setCharacters } = api.Hints;
 +    api.Hints.setCharacters = (characters) => {
@@ -212,6 +292,7 @@ index 509c280..382915a 100644
 +    readText: () => {},
 +    plugin: (modules) => {
 +        front = modules.front;
++        useURLBar(front);
 +    },
 +});
 diff --git a/src/content_scripts/options.js b/src/content_scripts/options.js

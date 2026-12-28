@@ -22,6 +22,16 @@
         ]
       },
       {
+        "name": "openURLBar",
+        "type": "function",
+        "description": "Runs a built-in command that opens the URL bar, and returns false if the user prefers the omnibar.",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          { "name": "command", "type": "string" }
+        ]
+      },
+      {
         "name": "getConfigFile",
         "type": "function",
         "description": "Returns the URL of the settings file from browser.surfingkeys.configFile, or an empty string.",
