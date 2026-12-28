@@ -23,6 +23,8 @@ const MAX_TYPED_LENGTH = 40;
 const MAX_STATUS_LENGTH = 200;
 
 const gSessions = new WeakMap();
+// The container for the link that a document is about to name.
+const gContainerPicks = new WeakMap();
 
 // The label scheme of hints.js in Surfingkeys.
 function generateLabels(total) {
@@ -159,6 +161,9 @@ export class HintSession {
     }
     this.#frames = this.#frames.filter(other => other != frame);
     this.end();
+    if (action == "container") {
+      gContainerPicks.set(this.#browser, this.#options.userContextId);
+    }
   }
 
   press(key) {
@@ -220,6 +225,7 @@ export class SurfingkeysParent extends JSWindowActorParent {
         if (win) {
           Surfingkeys.run(win, command, data.count, {
             argument: data.argument,
+            last: data.last,
           });
         } else {
           this.sendAsyncMessage("HideHints");
@@ -244,6 +250,17 @@ export class SurfingkeysParent extends JSWindowActorParent {
           HintSession.get(browser).press(key);
         } else {
           this.sendAsyncMessage("HideHints");
+        }
+        break;
+      }
+      case "OpenLink": {
+        let userContextId = gContainerPicks.get(browser);
+        gContainerPicks.delete(browser);
+        if (userContextId && /^https?:$/.test(URL.parse(data?.url)?.protocol)) {
+          browser.documentGlobal.openLinkIn(data.url, "tab", {
+            userContextId,
+            triggeringPrincipal: this.manager.documentPrincipal,
+          });
         }
         break;
       }

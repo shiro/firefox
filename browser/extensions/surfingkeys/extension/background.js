@@ -4229,6 +4229,9 @@ async function answerBrowser(self, name, data) {
         case "addFindHistory":
             self.updateInputHistory({ find: data.query });
             break;
+        case "clearHistory":
+            self.updateInputHistory({ [data.name]: [] });
+            break;
         case "getSessions":
             return Object.entries(sessions).map(([name, { tabs }]) => ({
                 name,

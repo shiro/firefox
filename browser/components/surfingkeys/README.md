@@ -154,7 +154,7 @@ settings.scrollStepSize = 120;
 The settings are code, so they only ever run in the add-on's content scripts. After
 they have run, the content script describes the result as plain data: which default
 key each changed key now stands for, rules for single sites, the keys for Escape,
-six options, search aliases and the keys of `api.cmap`, which work in the results of
+the options, search aliases and the keys of `api.cmap`, which work in the results of
 the URL bar. A key that the user has given code of their own is dropped from
 the native layer, since that code can't run there. The parent process checks the
 data with `sanitizeConfig`, shares it with all processes and keeps it in
@@ -164,14 +164,6 @@ about: pages after the next load of a web page.
 `api.nativeCommand(name)` returns a function for `api.mapkey` that runs a command
 from `SurfingkeysKeys.sys.mjs`. On pages of the add-on it goes through the
 experiment API.
-
-## Search aliases
-
-A search alias opens the engine of the browser with the same name or site. If there is
-none, `SurfingkeysUrlbar.sys.mjs` asks the first time the key is used, and then adds
-one to the user's own engines. Engines are matched by their host alone. It can be
-removed again in the settings for search. Functions that parse search suggestions only
-work in the omnibar.
 
 ## Marks and sessions
 
