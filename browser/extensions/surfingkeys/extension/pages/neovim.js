@@ -4655,7 +4655,7 @@ document.addEventListener("surfingkeys:defaultSettingsLoaded", function(evt) {
     const { normal, api } = evt.detail;
 
     const np  = new Promise((resolve, reject) => {
-        import(/* webpackIgnore: true */ './neovim_lib.js').then((nvimlib) => {
+        import(/* webpackIgnore: true */ './neovim_lib.mjs').then((nvimlib) => {
             nvimlib.default().then(({nvim, destroy}) => {
                 function rpc(data) {
                     const [ event, args ] = data;

@@ -120,7 +120,7 @@ let __webpack_exports__ = {};
 // This entry needs to be wrapped in an IIFE because it needs to be isolated against other modules in the chunk.
 (() => {
 /*!****************************************!*\
-  !*** ./src/content_scripts/options.js ***!
+  !*** ./src/content_scripts/options.mjs ***!
   \****************************************/
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {

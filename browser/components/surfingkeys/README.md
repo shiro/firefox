@@ -13,7 +13,8 @@ Vim-like keys that work in every tab, built from two layers:
 | File | Role |
 | --- | --- |
 | `SurfingkeysKeys.sys.mjs` | Command names, default keys, key matching |
-| `SurfingkeysChild.sys.mjs` | Decides on each key in the focused document, scrolls |
+| `SurfingkeysChild.sys.mjs` | Decides on each key in the focused document |
+| `SurfingkeysScroll.sys.mjs` | Scrolls a document, finds and chooses its scrollable areas |
 | `SurfingkeysHints.sys.mjs` | Finds, labels and clicks elements in one document |
 | `SurfingkeysParent.sys.mjs` | Validates messages, runs hints across frames |
 | `Surfingkeys.sys.mjs` | Entry point: stored configuration, keys without a page, tab history |
@@ -44,8 +45,9 @@ consumes the event, so that nobody else sees it, or leaves it alone.
 
 - When the add-on's content script has loaded the user's settings, it sets the
   variable `surfingkeysHandlesKeys` in its own global, which pages can't reach.
-  The actor looks it up for each key, in the same process, and leaves keys alone
-  from then on. Link hints that the actor already started are finished first.
+  The actor looks it up for each key, in the same process, and leaves the matching
+  of keys to the add-on from then on. A sequence or link hints that the actor has
+  already started are finished first, so no key is lost while a page loads.
 - While the user has another copy of Surfingkeys, such as the one from
   addons.mozilla.org, `Surfingkeys.sys.mjs` keeps the built-in one disabled. That
   copy then gets the keys of all pages it can run on after a reload.
@@ -58,6 +60,30 @@ consumes the event, so that nobody else sees it, or leaves it alone.
   pass-through mode and on sites that the add-on is turned off for. It can't see the
   modes of the add-on, and it learns of a newly focused field slightly after the
   page does.
+
+## Which layer runs a command
+
+Matching a key and running a command are separate. On a page with the add-on, only
+the add-on can match, since a key may stand for code of the user's own. But for
+most commands it then calls `surfingkeysRun`, a function that the actor has put into
+its global, and the command runs here. So scrolling, tabs, history, zoom and
+frames have one implementation, which is there from the first moment of a page.
+
+`ADDON_COMMANDS` in `SurfingkeysKeys.sys.mjs` lists what the add-on still does
+itself on its pages: link hints, find and visual mode, and a few that need a
+content script or a setting of its own. A command that the user has mapped with
+`api.nativeCommand` always runs here.
+
+## Scrolling
+
+Scrolling is Firefox's own smooth scrolling, so its prefs and the setting for
+reduced motion count. Key presses during a scroll add to where it will end, so a
+key that is held down moves the page evenly and none is lost. `scrollStepSize` and
+`smoothScroll` are the user's settings from Surfingkeys.
+
+An area is scrolled if the user has chosen it with `cs` or `;fs`, until they click or
+move the focus elsewhere or the area goes away. Otherwise it is the one around the
+focus or the last click, then the document, then the largest area.
 
 ## Focus
 
