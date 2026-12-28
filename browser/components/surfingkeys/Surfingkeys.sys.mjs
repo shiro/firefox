@@ -421,6 +421,8 @@ export const Surfingkeys = {
   _windows: new Map(),
   _config: null,
   _askAddon: null,
+  // The last command, and when it ran.
+  _last: null,
   // The sites that the user has turned the add-on off for, as it stores them.
   // Null until it has said.
   blocklist: null,
@@ -591,10 +593,23 @@ export const Surfingkeys = {
    * @param {object} [options]
    * @param {string} [options.argument] See KEY_ARGUMENT_COMMANDS.
    * @param {string} [options.text] What to search for, see SEARCH_COMMANDS.
+   * @param {object} [options.last]
+   *   For the command repeat: the last command that a document ran by itself.
    */
   run(win, command, count, options = {}) {
-    let { argument, text } = options;
+    let { argument, last, text } = options;
     count = clampCount(count);
+    if (command == "repeat") {
+      if (isPageCommand(last?.command) && last.time > (this._last?.time ?? 0)) {
+        this.run(win, last.command, last.count);
+      } else if (this._last) {
+        this.run(win, this._last.command, this._last.count, this._last.options);
+      }
+      return;
+    }
+    if (!/^find|^visual/.test(command)) {
+      this._last = { command, count, options, time: Date.now() };
+    }
     if (WINDOW_COMMANDS.has(command)) {
       if (KEY_ARGUMENT_COMMANDS.has(command) && !isKeyArgument(argument)) {
         return;

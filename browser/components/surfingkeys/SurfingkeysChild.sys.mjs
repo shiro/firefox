@@ -32,7 +32,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   SurfingkeysVisual:
     "moz-src:///browser/components/surfingkeys/SurfingkeysVisual.sys.mjs",
-  copy: "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   focusInput:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   followLink:
@@ -50,6 +49,9 @@ const PROMPT_MS = 500;
 // How often to try again to scroll a page that is still too short.
 const RESTORE_MS = 50;
 const RESTORE_CANCEL_EVENTS = ["keydown", "mousedown", "wheel", "touchstart"];
+
+// The last command that a document of this process ran by itself.
+let gLast = null;
 
 let gGeneration = 0;
 sharedData.addEventListener("change", event => {
@@ -392,6 +394,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
       return;
     }
     if (isPageCommand(command)) {
+      gLast = { command, count, time: Date.now() };
       this.#run(result);
       return;
     }
@@ -400,6 +403,9 @@ export class SurfingkeysChild extends JSWindowActorChild {
     this.#isHinting = Object.hasOwn(HINT_COMMANDS, command);
     if (command == "find") {
       this.#promptDeadline = Date.now() + PROMPT_MS;
+    }
+    if (command == "repeat") {
+      result.last = gLast;
     }
     this.sendAsyncMessage("Command", result);
   }
@@ -444,13 +450,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.contentWindow.focus();
         this.visual.enter(target, action == "select");
         break;
-      case "copyText":
-        lazy.copy(
-          this.contentWindow,
-          target.startContainer.data.slice(0, target.startOffset).trim()
-            ? target.toString()
-            : target.startContainer.data.trim()
-        );
+      case "container":
+        this.sendAsyncMessage("OpenLink", { url: target.href });
         break;
       default:
         hints?.activate(index, action);

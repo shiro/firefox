@@ -13272,9 +13272,25 @@ function useURLBar(front) {
     };
 }
 
+/*
+ * Surfingkeys has these only for Chrome.
+ */
+const BROWSER_KEYS = [
+    ["ga", "#12List the about: pages", "openAboutPages"],
+    ["gb", "#12Open the bookmarks", "openBookmarks"],
+    ["gd", "#12Open the downloads", "openDownloads"],
+    ["ge", "#12Open the add-ons", "openAddons"],
+    ["gh", "#12Open the history", "openHistory"],
+    ["gn", "#12Open the network page", "openNetworking"],
+    ["yd", "#7Copy current downloading URL", "copyDownloads"],
+];
+
 document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("defaultSettingsLoaded"), ({ detail }) => {
     const { api } = detail;
     normal = detail.normal;
+    for (const [keys, annotation, name] of BROWSER_KEYS) {
+        api.mapkey(keys, annotation, nativeCommand(name));
+    }
     preferBrowserCommands(api);
     normalDefaults = getDefaults(normal);
     visualDefaults = getDefaults(visual);

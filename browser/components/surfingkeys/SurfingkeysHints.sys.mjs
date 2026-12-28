@@ -39,6 +39,7 @@ const CLICKABLE = [
 
 const FILTERS = {
   links: "a[href]",
+  columns: "table > * > tr:first-child > *, table > tr:first-child > *",
   imagesAndButtons: "img, button, [role=button], toolbarbutton",
 };
 
@@ -261,6 +262,7 @@ export function copy(window, text) {
  */
 export class SurfingkeysHints {
   #content = null;
+  #copied = [];
   #isClicking = false;
   #labels = [];
   #onDismiss;
@@ -471,14 +473,34 @@ export class SurfingkeysHints {
     return this.#targets[index];
   }
 
+  // Several of one session are copied together.
+  #copy(text) {
+    this.#copied.push(text);
+    copy(this.#window, this.#copied.join("\n"));
+  }
+
   activate(index, action) {
     let target = this.#targets[index];
-    if (!target?.isConnected) {
+    if (!(target?.startContainer ?? target)?.isConnected) {
       return;
     }
-    if (action == "copy") {
-      copy(this.#window, target.href);
-      return;
+    switch (action) {
+      case "copy":
+        this.#copy(target.href);
+        return;
+      case "copyText": {
+        let { data } = target.startContainer;
+        let isFirst = !data.slice(0, target.startOffset).trim();
+        this.#copy(isFirst ? data.trim() : target.toString());
+        return;
+      }
+      case "copyColumn":
+        this.#copy(
+          Array.from(target.closest("table").rows, row =>
+            row.cells[target.cellIndex]?.innerText.trim()
+          ).join("\n")
+        );
+        return;
     }
     this.#isClicking = true;
     click(target, action);
