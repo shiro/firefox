@@ -8,6 +8,7 @@ DIRS += [
     "webcompat",
     "pictureinpicture",
     "search-detection",
+    "surfingkeys",
     "newtab",
 ]
 
