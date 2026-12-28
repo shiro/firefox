@@ -13005,7 +13005,7 @@ function claimKeys() {
 let defaultCodes, defaultKeysByCode, normal, front;
 let hintCharacters, isSiteSpecific = false;
 const siteRules = [];
-const engines = {}, urlbarKeys = {};
+const engines = {}, urlbarKeys = {}, vimMap = [];
 const nativeCommands = new Map();
 
 function nativeCommand(name) {
@@ -13056,6 +13056,7 @@ function getNativeConfig() {
         sites: siteRules,
         engines,
         urlbarKeys,
+        vimMap,
         options: { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll },
     };
 }
@@ -13089,8 +13090,8 @@ function watchSiteMappings(api) {
     }));
 }
 
-function watchSearchAliases(api) {
-    const { addSearchAlias, cmap } = api;
+function watchOmnibarSettings(api) {
+    const { aceVimMap, addSearchAlias, cmap } = api;
     api.addSearchAlias = (alias, prompt, url, ...rest) => {
         addSearchAlias(alias, prompt, url, ...rest);
         engines[alias] = { name: prompt, url };
@@ -13105,6 +13106,10 @@ function watchSearchAliases(api) {
             urlbarKeys[keys] = source;
         }
         cmap(keys, source, domain, annotation);
+    };
+    api.aceVimMap = (...mapping) => {
+        vimMap.push(mapping.filter((part) => part));
+        aceVimMap(...mapping);
     };
 }
 
@@ -13171,7 +13176,7 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
         }
     }
     watchSiteMappings(api);
-    watchSearchAliases(api);
+    watchOmnibarSettings(api);
     api.nativeCommand = nativeCommand;
     const { setCharacters } = api.Hints;
     api.Hints.setCharacters = (characters) => {

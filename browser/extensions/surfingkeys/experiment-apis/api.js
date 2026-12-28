@@ -50,6 +50,14 @@ this.surfingkeysNative = class extends ExtensionAPI {
           );
         },
 
+        async getEditedText() {
+          return Surfingkeys.getEditedText();
+        },
+
+        async finishEditing(text) {
+          Surfingkeys.finishEditing(text);
+        },
+
         async getConfigFile() {
           return Surfingkeys.configFileURL;
         },
