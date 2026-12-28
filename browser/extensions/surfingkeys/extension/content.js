@@ -13333,7 +13333,13 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
     });
 });
 
-(0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
+/*
+ * The browser has the keys in a blank tab. A blank frame, or a window that a page has opened,
+ * has the origin of that page instead, and with it the user's mappings.
+ */
+const isBlankTab = window === top && window.origin === "null" && document.URL === "about:blank";
+
+isBlankTab || (0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
     usePdfViewer: () => {},
     readText: () => {},
     plugin: (modules) => {
