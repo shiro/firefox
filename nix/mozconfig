@@ -1,0 +1,7 @@
+# Flags for the current shell (`dev` or `opt`), generated from flake.nix.
+. "$NIX_MOZCONFIG"
+
+# Separate object directories, so switching shells keeps both builds.
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/objdir-$FIREFOX_PROFILE
+
+# Add your own ac_add_options below.
