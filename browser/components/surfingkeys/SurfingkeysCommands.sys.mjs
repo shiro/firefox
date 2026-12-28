@@ -13,6 +13,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionWindowUI:
     "moz-src:///browser/components/sessionstore/SessionWindowUI.sys.mjs",
+  SurfingkeysFind:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysFind.sys.mjs",
   SurfingkeysUrlbar:
     "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
 });
@@ -97,9 +99,9 @@ export const COMMANDS = {
   zoomIn: win => win.FullZoom.enlarge(win.gBrowser.selectedBrowser),
   zoomOut: win => win.FullZoom.reduce(win.gBrowser.selectedBrowser),
   zoomReset: win => win.FullZoom.reset(win.gBrowser.selectedBrowser),
-  find: win => win.gLazyFindCommand("onFindCommand"),
-  findNext: win => win.gLazyFindCommand("onFindAgainCommand", false),
-  findPrevious: win => win.gLazyFindCommand("onFindAgainCommand", true),
+  find: win => lazy.SurfingkeysFind.open(win),
+  findNext: (win, count) => lazy.SurfingkeysFind.next(win, count),
+  findPrevious: (win, count) => lazy.SurfingkeysFind.next(win, -count),
   goUp(win, count) {
     let url = getWebURL(win);
     if (url) {
@@ -331,6 +333,11 @@ export const DESCRIPTIONS = {
   find: "Find in the page",
   findNext: "Next match",
   findPrevious: "Previous match",
+  searchWord: "Find the word at the caret",
+  visualMode: "Visual mode, or on to a selection and out again",
+  visualModeAndSelect: "Visual mode with a text selected",
+  restoreVisual: "Visual mode where it was left",
+  copyText: "Copy a text",
   viewSource: "View the source",
   screenshot: "Take a screenshot",
   openCommands: "Search commands",
