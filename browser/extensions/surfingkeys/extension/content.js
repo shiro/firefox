@@ -9043,11 +9043,12 @@ function createFront(insert, normal, hints, visual, browser) {
     }
 
     // The top frame's relay, created on first use. Not for what does not need one:
-    // hiding a keystroke nobody was shown, or anything before document.body exists,
+    // hiding what nobody was shown, or anything before document.body exists,
     // which the frontend iframe cannot be attached without (#2132).
     function withUiHost(message, cb) {
         if (!frontendPromise) {
-            if (message.action === "hideKeystroke" || document.body === null) {
+            if (["hideKeystroke", "hidePopup"].includes(message.action) || document.body === null
+                || message.action === "showStatus" && ![message.contents].flat().some(Boolean)) {
                 return;
             }
             newFrontEnd();
