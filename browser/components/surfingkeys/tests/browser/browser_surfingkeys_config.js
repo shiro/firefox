@@ -18,6 +18,7 @@ api.map("<Ctrl-[>", "<Esc>");
 api.cmap("<Ctrl-j>", "<Tab>");
 api.addSearchAlias("q", "Example", "https://example.com/?q=");
 api.map(",o", "oq");
+api.aceVimMap("jj", "<Esc>", "insert");
 api.Hints.setCharacters("1234567890");
 settings.scrollStepSize = 30;
 `;
@@ -58,13 +59,15 @@ add_task(async function test_file_from_pref() {
     is(getKeymap("https://example.org/").yy, undefined, "The site lacks it");
     is(keymap.oq, "searchWithInNewTab:q", "The key of a search alias");
     is(keymap[",o"], "searchWithInNewTab:q", "map from that key");
-    let { engines, escapeKeys, options, urlbarKeys } = Surfingkeys.config;
+    let { engines, escapeKeys, options, urlbarKeys, vimMap } =
+      Surfingkeys.config;
     Assert.deepEqual(
       engines,
       { q: { name: "Example", url: "https://example.com/?q=" } },
       "addSearchAlias"
     );
     is(urlbarKeys["<Ctrl-j>"], "<Tab>", "cmap");
+    Assert.deepEqual(vimMap, [["jj", "<Esc>", "insert"]], "aceVimMap");
     ok(escapeKeys.includes("<Ctrl-[>"), "Another key for Escape");
     is(options.hintCharacters, "1234567890", "Hint characters");
     is(options.scrollStepSize, 30, "Scroll step");
