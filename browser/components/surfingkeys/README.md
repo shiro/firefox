@@ -149,7 +149,7 @@ It runs without the user's settings code, and web pages can't see it.
 - `browser/components/DesktopActorRegistry.sys.mjs`: the actor
 - `browser/components/BrowserComponents.manifest`: startup and window lifecycle
 - `browser/app/profile/firefox.js`: the pref
-- `tools/rewriting/ThirdPartyPaths.txt`: keeps linters off the vendored code
+- `tools/rewriting/ThirdPartyPaths.txt`, `.prettierignore`: keep linters off the vendored code
 - `browser/base/content/test/browser-static/browser_all_files_referenced.js`:
   allows files that are only referenced from the add-on
 
