@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hints</title>
+<style>
+  body > * { display: block; margin: 10px; height: 30px; }
+  iframe { height: 80px; }
+</style>
+<button id="first">First</button>
+<a id="link" href="file_synthetic.html">Second</a>
+<input id="text">
+<div id="host"></div>
+<iframe id="frame"></iframe>
+<script>
+  window.clicks = [];
+  document.addEventListener("click", event => {
+    window.clicks.push({
+      id: event.composedPath()[0].id,
+      isTrusted: event.isTrusted,
+    });
+  });
+  document
+    .getElementById("host")
+    .attachShadow({ mode: "open" }).innerHTML = "<button id=shadow>Third</button>";
+  document.getElementById("frame").src =
+    "https://example.org" +
+    location.pathname.replace("file_hints", "file_synthetic");
+</script>
