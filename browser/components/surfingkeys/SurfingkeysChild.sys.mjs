@@ -75,6 +75,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #isPassingThrough = false;
   // Until when keys belong to the prompt that the parent is opening.
   #keptField = null;
+  // The key that is down.
+  #key = null;
   #prompt = 0;
   #promptDeadline = 0;
   #restore = null;
@@ -194,6 +196,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
     switch (name) {
       case "Run":
+        this.#key = null;
         this.#run(data);
         break;
       case "GetScrollPosition": {
@@ -271,11 +274,19 @@ export class SurfingkeysChild extends JSWindowActorChild {
       return;
     }
     if (event.type == "keyup") {
+      this.#scroller?.release(event.code);
+      if (this.#key?.code == event.code) {
+        this.#key = null;
+      }
       if (this.#consumed.delete(event.code)) {
         this.#consume(event);
       }
       return;
     }
+    this.#key = {
+      code: event.code,
+      repeat: event.repeat || this.#key?.code == event.code,
+    };
 
     let sequence = this.#getSequence();
     if (this.#isPassingThrough) {
@@ -480,7 +491,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #run({ command, count }) {
     this.#getSequence();
     if (Object.hasOwn(SCROLL_COMMANDS, command)) {
-      this.scroller.scroll(command, count, this.#options);
+      this.scroller.scroll(command, count, this.#options, this.#key);
       return;
     }
     let { previousPage, nextPage } = this.#options;
