@@ -151,6 +151,10 @@ async function checkSearch(browser, doSearch) {
   EventUtils.synthesizeKey("KEY_Escape");
 }
 
+add_setup(() =>
+  SpecialPowers.pushPrefEnv({ set: [["general.smoothScroll", false]] })
+);
+
 add_task(async function test_addon() {
   await withFocusedTab(FIND_PAGE, async browser => {
     await waitForClaim(browser);

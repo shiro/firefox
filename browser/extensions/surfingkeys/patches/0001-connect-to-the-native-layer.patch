@@ -134,7 +134,7 @@ index 5a1cf12..511dac4 100644
                  containers: containers
              });
 diff --git a/src/background/start.js b/src/background/start.js
-index 43b2cef..db04526 100644
+index 43b2cef..9b512c8 100644
 --- a/src/background/start.js
 +++ b/src/background/start.js
 @@ -9,6 +9,12 @@ function request(url, onReady, headers, data, onException) {
@@ -155,7 +155,7 @@ index 43b2cef..db04526 100644
          const opts = (frameId === -1) ? undefined : {frameId: frameId};
          // use catch to suppress Uncaught (in promise) Error on sending message to unsupported tabs like chrome://
 -        const p = chrome.tabs.sendMessage(tabId, message, opts);
-+        const p = globalThis.browser.tabs.sendMessage(tabId, message, opts);
++        const p = (globalThis.browser || chrome).tabs.sendMessage(tabId, message, opts);
          if (p) {
              p.catch((e) => {});
          }
