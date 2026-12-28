@@ -83,6 +83,21 @@ const intermittently_loaded_scripts = {
     "resource:///actors/CanonicalURLChild.sys.mjs",
     "moz-src:///browser/components/tabnotes/CanonicalURL.sys.mjs",
 
+    // The content script of the Surfingkeys add-on
+    "resource://gre/modules/ConduitsChild.sys.mjs",
+    "resource://gre/modules/ExtensionChild.sys.mjs",
+    "resource://gre/modules/ExtensionCommon.sys.mjs",
+    "resource://gre/modules/ExtensionContent.sys.mjs",
+    "resource://gre/modules/ExtensionPageChild.sys.mjs",
+    "resource://gre/modules/ExtensionTelemetry.sys.mjs",
+    "resource://gre/modules/ExtensionStorage.sys.mjs",
+    "resource://gre/modules/ExtensionStorageIDB.sys.mjs",
+    "resource://gre/modules/IndexedDB.sys.mjs",
+    "resource://gre/modules/NetUtil.sys.mjs",
+    "resource://gre/modules/Schemas.sys.mjs",
+    "resource://gre/modules/WebNavigationFrames.sys.mjs",
+    "moz-src:///toolkit/components/utils/SimpleServices.sys.mjs",
+
     // Test related
     "chrome://remote/content/marionette/actors/MarionetteEventsChild.sys.mjs",
     "chrome://remote/content/shared/Log.sys.mjs",
