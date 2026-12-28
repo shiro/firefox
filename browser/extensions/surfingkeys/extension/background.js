@@ -4216,6 +4216,11 @@ function registerNativeActions(self, _response) {
     self.runNativeCommand = function (message, sender) {
         native.runCommand(sender.tab.id, message.command, message.count);
     };
+    self.openURLBar = function (message, sender, sendResponse) {
+        native.openURLBar(sender.tab.id, message.command).then((opened) => {
+            _response(message, sendResponse, { opened });
+        });
+    };
     self.getNativeSearch = function (message, sender, sendResponse) {
         native.getDefaultSearch(!!sender.tab?.incognito).then((engine) => {
             _response(message, sendResponse, { engine });

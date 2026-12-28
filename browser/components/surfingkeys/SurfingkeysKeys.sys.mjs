@@ -45,6 +45,8 @@ export const SCROLL_COMMANDS = Object.freeze({
   scrollPageUp: { pages: -1 },
   scrollTop: { pages: -Infinity },
   scrollBottom: { pages: Infinity },
+  scrollLeftmost: { pages: -Infinity, isHorizontal: true },
+  scrollRightmost: { pages: Infinity, isHorizontal: true },
 });
 
 // Link hints, and where a link opens.
@@ -69,7 +71,61 @@ export const WINDOW_COMMANDS = new Set([
   "pickTab",
   "openURL",
   "openURLInNewTab",
+  "openCommands",
+  "searchBookmarks",
+  "searchBookmarksInNewTab",
+  "searchHistory",
+  "searchHistoryInNewTab",
+  "searchClosedTabs",
+  "searchClosedTabsInNewTab",
+  "duplicateTab",
+  "duplicateTabInBackground",
+  "moveTabLeft",
+  "moveTabRight",
+  "moveTabToNewWindow",
+  "closeTabToLeft",
+  "closeTabToRight",
+  "closeTabsToLeft",
+  "closeTabsToRight",
+  "closeOtherTabs",
+  "togglePin",
+  "toggleMute",
+  "lastUsedTab",
+  "zoomIn",
+  "zoomOut",
+  "zoomReset",
+  "find",
+  "findNext",
+  "findPrevious",
+  "goUp",
+  "goToRoot",
+  "viewSource",
+  "copyTitle",
+  "copyHost",
+  "copyAllURLs",
+  "openPrivateWindow",
+  "openSettings",
 ]);
+
+// These take the alias of a search engine after a colon.
+export const SEARCH_COMMANDS = new Set(["searchWith", "searchWithInNewTab"]);
+
+const ALIAS = /^[!-~]{1,16}$/;
+
+// The search aliases from default.js in Surfingkeys.
+export const DEFAULT_ENGINES = Object.freeze({
+  g: { name: "google", url: "https://www.google.com/search?q=" },
+  d: { name: "duckduckgo", url: "https://duckduckgo.com/?q=" },
+  b: { name: "baidu", url: "https://www.baidu.com/s?wd=" },
+  e: { name: "wikipedia", url: "https://en.wikipedia.org/wiki/" },
+  w: { name: "bing", url: "https://www.bing.com/search?q=" },
+  s: { name: "stackoverflow", url: "https://stackoverflow.com/search?q=" },
+  h: { name: "github", url: "https://github.com/search?q=" },
+  y: {
+    name: "youtube",
+    url: "https://www.youtube.com/results?search_query=",
+  },
+});
 
 // The defaults from default.js and normal.js in Surfingkeys.
 export const DEFAULT_KEYMAP = Object.freeze({
@@ -102,6 +158,46 @@ export const DEFAULT_KEYMAP = Object.freeze({
   T: "pickTab",
   go: "openURL",
   t: "openURLInNewTab",
+  0: "scrollLeftmost",
+  $: "scrollRightmost",
+  b: "searchBookmarksInNewTab",
+  oh: "searchHistoryInNewTab",
+  ox: "searchClosedTabsInNewTab",
+  og: "searchWithInNewTab:g",
+  od: "searchWithInNewTab:d",
+  ob: "searchWithInNewTab:b",
+  oe: "searchWithInNewTab:e",
+  ow: "searchWithInNewTab:w",
+  os: "searchWithInNewTab:s",
+  oy: "searchWithInNewTab:y",
+  ":": "openCommands",
+  yt: "duplicateTab",
+  yT: "duplicateTabInBackground",
+  "<<": "moveTabLeft",
+  ">>": "moveTabRight",
+  W: "moveTabToNewWindow",
+  gxt: "closeTabToLeft",
+  gxT: "closeTabToRight",
+  gx0: "closeTabsToLeft",
+  gx$: "closeTabsToRight",
+  gxx: "closeOtherTabs",
+  "<Alt-p>": "togglePin",
+  "<Alt-m>": "toggleMute",
+  "<Ctrl-6>": "lastUsedTab",
+  zi: "zoomIn",
+  zo: "zoomOut",
+  zr: "zoomReset",
+  "/": "find",
+  n: "findNext",
+  N: "findPrevious",
+  gu: "goUp",
+  gU: "goToRoot",
+  gs: "viewSource",
+  yl: "copyTitle",
+  yh: "copyHost",
+  yY: "copyAllURLs",
+  oi: "openPrivateWindow",
+  ";e": "openSettings",
 });
 
 export function isCommand(name) {
@@ -111,8 +207,21 @@ export function isCommand(name) {
   return (
     Object.hasOwn(SCROLL_COMMANDS, name) ||
     Object.hasOwn(HINT_COMMANDS, name) ||
-    WINDOW_COMMANDS.has(name)
+    WINDOW_COMMANDS.has(name) ||
+    isSearchCommand(name)
   );
+}
+
+function isSearchCommand(name) {
+  let [command, alias] = splitCommand(name);
+  return SEARCH_COMMANDS.has(command) && ALIAS.test(alias);
+}
+
+export function splitCommand(name) {
+  let index = name.indexOf(":");
+  return index == -1
+    ? [name, ""]
+    : [name.slice(0, index), name.slice(index + 1)];
 }
 
 export function clampCount(count) {
@@ -161,18 +270,41 @@ function sanitizeSite(site) {
  * - escapeKeys: the keys that work like Escape.
  * - sites: remaps for documents whose URL matches a pattern.
  * - options: see DEFAULT_OPTIONS.
+ * - engines: search aliases that differ from DEFAULT_ENGINES.
+ * - urlbarKeys: keys for the results of the URL bar, and the key of the omnibar
+ *   in Surfingkeys that each stands for.
  *
  * @param {object} config
  * @returns {object} A copy with only the usable parts.
  */
 export function sanitizeConfig(config) {
-  let { remaps, escapeKeys, sites, options } = config ?? {};
+  let { remaps, escapeKeys, sites, options, engines, urlbarKeys } =
+    config ?? {};
   let result = {
     remaps: {},
     escapeKeys: ["<Esc>"],
     sites: [],
     options: { ...DEFAULT_OPTIONS },
+    engines: {},
+    urlbarKeys: {},
   };
+  for (let [alias, engine] of Object.entries(engines ?? {}).slice(0, 100)) {
+    let { name, url } = engine ?? {};
+    if (
+      ALIAS.test(alias) &&
+      isKeys(name) &&
+      typeof url == "string" &&
+      url.length <= MAX_PATTERN_LENGTH &&
+      /^https?:$/.test(URL.parse(url)?.protocol)
+    ) {
+      result.engines[alias] = { name, url };
+    }
+  }
+  for (let [key, source] of Object.entries(urlbarKeys ?? {}).slice(0, 100)) {
+    if (isKeys(key) && isKeys(source)) {
+      result.urlbarKeys[key] = source;
+    }
+  }
   if (remaps && typeof remaps == "object") {
     let entries = Object.entries(remaps)
       .filter(

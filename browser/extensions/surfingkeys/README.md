@@ -33,6 +33,7 @@ If a patch no longer applies, fix it in a checkout and write it back with
 - claims the keys of a page and passes the key configuration to
   `browser/components/surfingkeys/`, see the README there
 - adds `api.nativeCommand`
+- opens the URL bar in place of the omnibar where it can show the same
 - loads settings from a local file, which Firefox lets no add-on do by itself
 - makes the default search engine of Firefox the one of the omnibar
 - doesn't fetch an icon from each search engine when the omnibar is first shown
