@@ -85,7 +85,7 @@ add_task(function test_invalid() {
   Surfingkeys.setConfig({
     remaps: {
       a: "r",
-      B: ":eval",
+      ",b": ":eval",
       o1: ":searchWith:a b",
       c: ":toString",
       ["e".repeat(100)]: "r",
