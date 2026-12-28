@@ -62,7 +62,10 @@ async function search(query) {
   // The keys after the first one can come before the prompt has the focus.
   type("/");
   EventUtils.sendString(query);
-  await TestUtils.waitForCondition(() => getPrompt()?.value == query);
+  await TestUtils.waitForCondition(
+    () => getPrompt()?.value == query,
+    "The prompt has all keys"
+  );
   EventUtils.synthesizeKey("KEY_Enter");
 }
 
@@ -131,15 +134,20 @@ async function checkSearch(browser, doSearch) {
   await check("page six", "", "F goes back to one");
   EventUtils.synthesizeKey("KEY_Escape");
 
+  // Moving the caret scrolls once more with the next frame.
+  await waitForFrames(browser);
   // A search starts at the visible part.
   type("gg");
-  await TestUtils.waitForCondition(() =>
-    SpecialPowers.spawn(browser, [], () => {
-      let { document } = content;
-      let scroller =
-        document.getElementById("viewerContainer") ?? document.scrollingElement;
-      return !scroller.scrollTop;
-    })
+  await TestUtils.waitForCondition(
+    () =>
+      SpecialPowers.spawn(browser, [], () => {
+        let { document } = content;
+        let scroller =
+          document.getElementById("viewerContainer") ??
+          document.scrollingElement;
+        return !scroller.scrollTop;
+      }),
+    "gg goes to the top"
   );
   await doSearch("\\bt\\w+t\\b", browser);
   await check("test file", "", "A regular expression finds a word");
@@ -177,6 +185,8 @@ add_task(async function test_about_page() {
         paragraph.style.marginBottom = "400px";
       }
     });
+    // Until the new body has been laid out, Firefox drops keys.
+    await waitForFrames(browser);
     await checkSearch(browser, search);
   });
 });
@@ -225,6 +235,7 @@ add_task(async function test_prompt() {
     EventUtils.synthesizeKey("KEY_Escape");
     ok(!getPrompt(), "Escape closes the prompt");
     is(document.activeElement, browser, "The page has the focus again");
+    await flushKeys(browser);
 
     await search("one");
     await waitForStatus("Visual - Caret   1 / 1");
