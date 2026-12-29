@@ -702,7 +702,7 @@ export const Surfingkeys = {
    *   For the command repeat: the last command that a document ran by itself.
    */
   run(win, command, count, options = {}) {
-    let { argument, last, text } = options;
+    let { argument, last, prompt, text } = options;
     count = clampCount(count);
     if (command == "repeat") {
       if (isPageCommand(last?.command) && last.time > (this._last?.time ?? 0)) {
@@ -719,7 +719,8 @@ export const Surfingkeys = {
       if (KEY_ARGUMENT_COMMANDS.has(command) && !isKeyArgument(argument)) {
         return;
       }
-      Promise.try(lazy.COMMANDS[command], win, count, argument ?? text).catch(
+      argument ??= command == "find" ? prompt : text;
+      Promise.try(lazy.COMMANDS[command], win, count, argument).catch(
         console.error
       );
       return;

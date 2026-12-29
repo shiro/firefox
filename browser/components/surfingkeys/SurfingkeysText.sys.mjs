@@ -340,7 +340,10 @@ export class PDFText extends DocumentText {
   }
 
   getFirstVisible(matches) {
-    let page = this.#app.pdfViewer.currentPageNumber - 1;
+    // The viewer's own number of the page follows later than the scrolling.
+    let page = [
+      ...this.#window.document.querySelectorAll("#viewer .page"),
+    ].findIndex(node => node.getBoundingClientRect().bottom > 0);
     let index = matches.findIndex(match => {
       let range = match.index == page && this.getRange(match);
       return (

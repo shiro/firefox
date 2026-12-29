@@ -75,6 +75,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #isPassingThrough = false;
   // Until when keys belong to the prompt that the parent is opening.
   #keptField = null;
+  #prompt = 0;
   #promptDeadline = 0;
   #restore = null;
   #options = null;
@@ -226,12 +227,14 @@ export class SurfingkeysChild extends JSWindowActorChild {
         break;
       }
       case "Find":
-        this.#promptDeadline = 0;
+        if (data.isDone) {
+          this.#endPrompt(data.prompt);
+        }
         this.#getSequence();
         this.visual.search(data.query, data.isDone).catch(console.error);
         break;
       case "ClearFind":
-        this.#promptDeadline = 0;
+        this.#endPrompt(data.prompt);
         this.visual.clear();
         break;
       case "FindNext":
@@ -408,6 +411,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
     this.#isHinting = Object.hasOwn(HINT_COMMANDS, command);
     if (command == "find") {
       this.#promptDeadline = Date.now() + PROMPT_MS;
+      result.prompt = ++this.#prompt;
     }
     if (command == "repeat") {
       result.last = gLast;
@@ -416,6 +420,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
       result.text = selection.toString().slice(0, MAX_TEXT_LENGTH);
     }
     this.sendAsyncMessage("Command", result);
+  }
+
+  // Keys are faster than messages, so that the next prompt can be on its way.
+  #endPrompt(prompt) {
+    if (prompt == this.#prompt) {
+      this.#promptDeadline = 0;
+    }
   }
 
   get scroller() {
