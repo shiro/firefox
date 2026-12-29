@@ -18,6 +18,7 @@ import {
   isPageCommand,
   keyFromEvent,
   sanitizeConfig,
+  sanitizeHelpRows,
   splitCommand,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
@@ -34,8 +35,12 @@ ChromeUtils.defineESModuleGetters(lazy, {
   COMMANDS:
     "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
+  SurfingkeysDevtools:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysDevtools.sys.mjs",
   SurfingkeysEngines:
     "moz-src:///browser/components/surfingkeys/SurfingkeysEngines.sys.mjs",
+  SurfingkeysHelp:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysHelp.sys.mjs",
   SurfingkeysUrlbar:
     "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
 });
@@ -317,6 +322,7 @@ class WindowKeys {
       !blocklist ||
       currentURI.schemeIs("chrome") ||
       currentURI.schemeIs("moz-extension") ||
+      currentURI.spec.startsWith("about:devtools-toolbox") ||
       Services.prefs.getBoolPref(SUPERSEDED_PREF, false) ||
       Object.hasOwn(blocklist, ".*") ||
       Object.hasOwn(blocklist, URL.parse(currentURI.spec)?.origin)
@@ -461,6 +467,7 @@ export const Surfingkeys = {
 
   init() {
     this._share();
+    lazy.SurfingkeysDevtools.init();
     lazy.AddonManager.addAddonListener(this);
     this._yieldToExternalAddon().catch(console.error);
   },
@@ -809,6 +816,23 @@ export const Surfingkeys = {
       this.run(win, command, 1, { text });
     }
     return true;
+  },
+
+  /**
+   * Lists the keys of a page that the add-on handles.
+   *
+   * @param {MozTabbrowserTab} tab
+   * @param {object[]} rows See sanitizeHelpRows. Also from a content process.
+   * @returns {boolean} Whether the list was opened.
+   */
+  showHelpInTab(tab, rows) {
+    rows = sanitizeHelpRows(rows);
+    let win =
+      rows.length && this.claimKeyPress(tab.linkedBrowser.browsingContext);
+    if (win) {
+      lazy.SurfingkeysHelp.open(win, rows);
+    }
+    return !!win;
   },
 
   /**

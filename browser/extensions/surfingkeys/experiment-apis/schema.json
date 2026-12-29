@@ -57,6 +57,22 @@
         ]
       },
       {
+        "name": "showHelp",
+        "type": "function",
+        "description": "Lists the keys of a page over it if the tab is selected, and returns whether it did. Each row has keys, a description, a group and what the keys stand for, see resolveSource in SurfingkeysKeys.sys.mjs.",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "integer"
+          },
+          {
+            "name": "rows",
+            "type": "any"
+          }
+        ]
+      },
+      {
         "name": "getEditedText",
         "type": "function",
         "description": "Returns the text of the URL bar and the user's Vim mappings for native-pages/urlbar-editor.html.",

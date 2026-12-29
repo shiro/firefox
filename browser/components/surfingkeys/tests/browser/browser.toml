@@ -16,6 +16,27 @@ support-files = ["file_areas.html"]
 
 ["browser_surfingkeys_config.js"]
 
+["browser_surfingkeys_devtools.js"]
+support-files = ["file_devtools.html"]
+
+["browser_surfingkeys_devtools_edit.js"]
+support-files = ["file_devtools.html"]
+
+["browser_surfingkeys_devtools_hints.js"]
+support-files = ["file_devtools.html", "file_devtools_page.html"]
+
+["browser_surfingkeys_devtools_page.js"]
+support-files = ["file_devtools_page.html"]
+
+["browser_surfingkeys_devtools_panes.js"]
+support-files = ["file_devtools_page.html"]
+
+["browser_surfingkeys_devtools_rules.js"]
+support-files = ["file_devtools_rules.html"]
+
+["browser_surfingkeys_devtools_scroll.js"]
+support-files = ["file_devtools.html"]
+
 ["browser_surfingkeys_disabled.js"]
 
 ["browser_surfingkeys_editable.js"]

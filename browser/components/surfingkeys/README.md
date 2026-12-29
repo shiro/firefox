@@ -21,6 +21,7 @@ Vim-like keys that work in every tab, built from two layers:
 | `SurfingkeysCommands.sys.mjs` | What each command does in the browser window |
 | `SurfingkeysUrlbar.sys.mjs` | Opens the URL bar, its result provider, keys in its results |
 | `SurfingkeysLists.sys.mjs` | What the URL bar can list: commands, marks, folders, tabs |
+| `SurfingkeysDevtools.sys.mjs` | Keys of the DevTools toolbox: its tools and the tree of the Inspector |
 
 The keys that open the add-on's omnibar open the URL bar instead, on web pages too:
 the patch in `browser/extensions/surfingkeys/` sends them here. That covers history,
@@ -31,8 +32,10 @@ with links of the user's own. Set `browser.surfingkeys.urlbar` to false to have 
 omnibar back. It is still used for word translation, the chat with a
 language model and lists with an `onEnter` function of the user's own.
 
-`?` on a page without the add-on shows every command of this directory with its keys
-and its name, over the page (`SurfingkeysHelp.sys.mjs`).
+`?` lists the keys over the page (`SurfingkeysHelp.sys.mjs`), in the same way as in
+DevTools. On a page with the add-on the rows come from there, so they include the
+user's own keys and those of visual and insert mode. The keys of the omnibar are not
+among them. Elsewhere the list has every command of this directory with its name.
 
 `browser.surfingkeys.enabled` turns the native layer off at runtime. The add-on is
 not affected.
@@ -176,7 +179,7 @@ The settings are code, so they only ever run in the add-on's content scripts. Af
 they have run, the content script describes the result as plain data: which default
 key each changed key now stands for, rules for single sites, the keys for Escape,
 the options, search aliases and the keys of `api.cmap`, which work in the results of
-the URL bar. A key that the user has given code of their own is dropped from
+the URL bar, and the keys of DevTools as `devtoolsRemaps`. A key that the user has given code of their own is dropped from
 the native layer, since that code can't run there. The parent process checks the
 data with `sanitizeConfig`, shares it with all processes and keeps it in
 `browser.surfingkeys.config` for the next startup. The section on Firefox's Settings
@@ -185,6 +188,217 @@ says when a change is read.
 `api.nativeCommand(name)` returns a function for `api.mapkey` that runs a command
 from `SurfingkeysKeys.sys.mjs`, through `surfingkeysRun`, or through the experiment
 API if the browser refuses that.
+
+## DevTools
+
+`;i` labels the elements of the page and inspects the one that is chosen, and `;I`
+opens or closes DevTools. Both are remapped with `api.map` and `api.unmap` like any
+other key.
+
+Which keys DevTools has depends on where the focus is. Each context is the keys of
+the toolbox and those of the layers beside it, all in `SurfingkeysKeys.sys.mjs`:
+
+| Context | The focus is in | Layers |
+| --- | --- | --- |
+| `tree` | the Inspector, but not in another of its panes | toolbox, Inspector, tree |
+| `rules` | the rule view | toolbox, Inspector, rules |
+| `sidebar` | another pane of the sidebar of the Inspector | toolbox, Inspector, pane |
+| `console` | the Console or the split console | toolbox, pane, console |
+| `debugger` | the Debugger | toolbox, pane, debugger |
+| `pane` | any other tool | toolbox, pane |
+
+`?` lists the keys of the current context. The keys are remapped with `api.dmap`,
+`api.dunmap` and `api.dmapkey`:
+
+```js
+api.dmap("L", "R");                // the next tool, as R
+api.dmap("t", "j");                // what j does, wherever the focus is
+api.dmap("<Ctrl-e>", "3<Ctrl-e>3j"); // several default keys, with counts
+api.dunmap("x");
+api.dmapkey("<Ctrl-n>", "Next tool", api.nativeCommand("nextTool"));
+```
+
+The second argument of `api.dmap` is looked up in the defaults of each context, so
+`t` above moves to the next node in the tree and to the next property in the rules.
+A context without that key gives `t` no meaning. A command from
+`api.nativeCommand` only applies in the contexts that have it.
+
+### Toolbox
+
+| Key | Command |
+| --- | --- |
+| `E`, `gT` | `previousTool` |
+| `R`, `gt` | `nextTool` |
+| `g0` | `firstTool` |
+| `g$` | `lastTool` |
+| `<Ctrl-6>` | `lastUsedTool` |
+| `g1` to `g9` | `openTool:1` to `openTool:9` |
+| `gi` | `openTool:inspector` |
+| `gc` | `openTool:webconsole` |
+| `gd` | `openTool:jsdebugger` |
+| `gn` | `openTool:netmonitor` |
+| `ge` | `openTool:styleeditor` |
+| `gs` | `openTool:storage` |
+| `gp` | `openTool:performance` |
+| `gm` | `openTool:memory` |
+| `ga` | `openTool:accessibility` |
+| `gA` | `openTool:application` |
+| `gD` | `openTool:dom` |
+| `g,` | `openTool:options` |
+| `gq`, `;I` | `closeToolbox` |
+| `` ` `` | `toggleSplitConsole` |
+| `r`, `gR` | `reloadPage`, `reloadPageWithoutCache` |
+| `?` | `showKeys` |
+| `e` | `pickElement` |
+| `ww` | `focusNextPane` |
+| `wt`, `wr`, `ws` | `focusTree`, `focusRules`, `focusSidebar` |
+| `wc`, `wp` | `focusConsole`, `focusPage` |
+| `WH`, `WJ`, `WL`, `WO` | `dock:left`, `dock:bottom`, `dock:right`, `dock:window` |
+| `WW` | `dockAsBefore` |
+| `f` | `hintControls`, hints on everything that can be clicked |
+| `:` | `pickCommand`, a list of the commands of this context to search in |
+| `<Ctrl-e>`, `<Ctrl-y>` | `scrollLineDown`, `scrollLineUp`, without moving the cursor |
+| `;r`, `;m`, `;R` | `toggleRulers`, `toggleMeasuring`, `toggleResponsiveMode` |
+
+### Inspector
+
+| Key | Command |
+| --- | --- |
+| `[[`, `]]` | `previousSidebarTab`, `nextSidebarTab` |
+| `tr`, `tl`, `tc` | `sidebarTab:ruleview`, `sidebarTab:layoutview`, `sidebarTab:computedview` |
+| `th`, `to` | `sidebarTab:changesview`, `sidebarTab:compatibilityview` |
+| `tf`, `ta` | `sidebarTab:fontinspector`, `sidebarTab:animationinspector` |
+| `t3` | `toggleThreePanes` |
+| `tt` | `toggleSidebar`, which hides the rules too; keys that lead there show it again |
+| `;h`, `;a`, `;f` | `pseudoClass:hover`, `pseudoClass:active`, `pseudoClass:focus` |
+| `;v`, `;w` | `pseudoClass:focus-visible`, `pseudoClass:focus-within` |
+| `;0`, `;c` | `clearPseudoClasses`, `toggleClassPanel` |
+| `;l`, `;d`, `;p` | `simulateLight`, `simulateDark`, `simulatePrint` |
+| `;e` | `pickColor` |
+| `;g`, `;x` | `toggleGridOverlay`, `toggleFlexboxOverlay` |
+| `;bs`, `;ba`, `;br` | `breakOn:subtree`, `breakOn:attribute`, `breakOn:removal` |
+| `;u` | `useInConsole` |
+| `;D`, `;A` | `showDOMProperties`, `showAccessibilityProperties` |
+
+### Tree
+
+| Key | Command |
+| --- | --- |
+| `j`, `k` | `nextNode`, `previousNode` |
+| `h`, `l` | `collapseOrParent`, `expandOrNext` |
+| `J`, `K` | `nextSibling`, `previousSibling` |
+| `-` | `parentNode` |
+| `0` or `^`, `$` | `firstSibling`, `lastSibling` |
+| `gg`, `G` | `firstNode`, `lastNode`, or with a count the node in that row |
+| `gh`, `gb` | `headNode`, `bodyNode` |
+| `<Ctrl-d>`, `<Ctrl-u>` | `halfPageDown`, `halfPageUp`, or with a count that many rows |
+| `<Ctrl-f>`, `<Ctrl-b>` | `pageDown`, `pageUp` |
+| `H`, `M`, `L` | `topNode`, `middleNode`, `bottomNode` of what is on the screen |
+| `zz`, `zt`, `zb` | `nodeToCenter`, `nodeToTop`, `nodeToBottom` |
+| `zs`, `ze` | `nodeToLeft`, `nodeToRight`: its start at the left edge, or its end at the right one |
+| `zh`, `zl` | `scrollTreeLeft`, `scrollTreeRight`, by 40 pixels |
+| `zH`, `zL` | `halfScreenLeft`, `halfScreenRight` |
+| `za`, `zo`, `zc` | `toggleNode`, `expandNode`, `collapseNode` |
+| `zO`, `zC` | `expandAll`, `collapseAll` |
+| `zR`, `zM` | `expandTree`, `collapseTree` |
+| `B` or `<Ctrl-o>`, `F` or `<Ctrl-i>` | `previousSelection`, `nextSelection` |
+| `m`, `'` | `markNode`, `jumpToNodeMark`; `''` goes back to where the last jump started |
+| `gf`, `gF` | `followNodeLink`, `openElementDefinition` |
+| `/`, `n`, `N` | `searchTree`, `nextResult`, `previousResult` |
+| `*`, `#` | `nextSimilarNode`, `previousSimilarNode` |
+| `s`, `x` | `scrollPageToNode`, `toggleNodeVisibility` |
+| `i`, `a`, `A` | `editAttributes`, `addAttribute`, `addChildNode` |
+| `cc` or `S`, `ct` | `editHTML`, `editTag` |
+| `cii`, `cik`, `cis` | `editAttributeValue:id`, `editAttributeValue:class`, `editAttributeValue:style`, with only the value selected |
+| `cai`, `cak` or `ck`, `cas` or `cs` | `editAttribute:id`, `editAttribute:class`, `editAttribute:style`, with the whole attribute selected |
+| `cia` or `ciq`, `caa` | `hintEditAttributeValue`, `hintEditAttribute`: choose the attribute by a hint |
+| `caq` | `hintEditQuotedValue`, the same with the value and its quotes selected |
+| `da` | `hintDeleteAttribute` |
+| `o`, `O` | `insertAfter`, `insertBefore` |
+| `dd`, `D` | `deleteNode`, `duplicateNode` |
+| `p`, `P` | `pasteAfter`, `pasteBefore` |
+| `[p`, `]p` | `pasteFirstChild`, `pasteLastChild` |
+| `cp`, `cP` | `replaceOuterHTML`, `replaceInnerHTML` |
+| `<Alt-j>`, `<Alt-k>` | `moveNodeDown`, `moveNodeUp` |
+| `>>`, `<<` | `moveNodeIn`, `moveNodeOut` |
+| `u`, `<Ctrl-r>`, `.` | `undo`, `redo`, `repeatEdit` |
+| `yy` or `Y`, `yi`, `yt` | `copyOuterHTML`, `copyInnerHTML`, `copyNodeText` |
+| `ys`, `yc`, `yx` | `copySelector`, `copyCSSPath`, `copyXPath` |
+| `ya`, `yl`, `yI` | `copyAttributeValue`, `copyNodeLink`, `copyImageData` |
+| `yg` | `screenshotNode` |
+
+When a key selects or changes a node, the tree also scrolls sideways if the text of the
+node would start out of sight, or so far to the right that not much of it fits. Some
+of the parents stay in view. Nodes that are picked in the page are shown in the same
+way. A click never scrolls sideways, and `n` and `N` scroll to the text that was found.
+
+In the tree, `x` hides a node in place of DevTools' own `h`, which here collapses or
+goes to the parent.
+
+A count is for that many siblings, from the selected node on: `3dd`, `3yy`, `3yi`,
+`3cc`, `3cp`, `3>>`, `3x`. Before a key that puts something in, or `<Alt-j>` and
+`<Alt-k>`, it is how often, as in `3p`, `3D` and `3o`. `3zo` and `3zc` are for that many
+levels.
+
+`d`, `c`, `y`, `>` and `<` also take a motion, with a count before either of them: `dj`,
+`d2j`, `yG`, `c$`, `>J`, `d'a`. They are then for all rows from the selected one to the
+one where the motion leads, both included. An expanded node takes all in it along, and
+one that the selected node is in is left out, so `dk` on a first child deletes only that
+one. The motions are `j`, `k`, `J`, `K`, `0`, `^`, `$`, `-`, `gg`, `G`, `H`, `M`, `L`,
+`'`, `<Ctrl-d>`, `<Ctrl-u>`, `<Ctrl-f>` and `<Ctrl-b>`. Keys of the table come first, so
+`ck` edits the classes and `yg` takes a screenshot.
+
+Each of these changes is one step for `u`, which also selects the node again. It
+doesn't undo `x`, and after `cP` the selection stays. `.` takes a count in place of
+the old one.
+
+### Rules
+
+| Key | Command |
+| --- | --- |
+| `j`, `k` | `nextProperty`, `previousProperty` |
+| `J`, `K` | `nextRule`, `previousRule` |
+| `h`, `l` | `focusPropertyName`, `focusPropertyValue` |
+| `gg`, `G` | `firstProperty`, `lastProperty` |
+| `<Ctrl-d>`, `<Ctrl-u>` | `halfPageDownInRules`, `halfPageUpInRules` |
+| `i`, `a`, `o` | `editProperty`, `addProperty`, `addRule` |
+| `x`, `dd` | `toggleProperty`, `deleteProperty` |
+| `u`, `<Ctrl-r>` | `undo`, `redo` |
+| `+`, `-` | `increaseValue`, `decreaseValue` |
+| `yy`, `yr` | `copyDeclaration`, `copyRule` |
+| `p`, `P` | `pasteDeclarationAfter`, `pasteDeclarationBefore` |
+| `za` | `toggleComputed` |
+| `gf` | `openRuleSource` |
+| `/` | `filterRules` |
+
+### Panes, console and debugger
+
+The `send:` commands press that key where the focus is.
+
+| Key | Command |
+| --- | --- |
+| `j`, `k`, `h`, `l` | `send:Down`, `send:Up`, `send:Left`, `send:Right` |
+| `gg`, `G` | `send:Home`, `send:End` |
+| `<Ctrl-d>`, `<Ctrl-u>` | `send:PageDown`, `send:PageUp` |
+| `/` | `filterPane` |
+
+In the console:
+
+| Key | Command |
+| --- | --- |
+| `i`, `C` | `focusConsole`, `clearConsole` |
+
+In the debugger:
+
+| Key | Command |
+| --- | --- |
+| `c` | `send:F8` |
+| `n`, `s`, `S` | `send:F10`, `send:F11`, `send:Shift-F11` |
+| `b` | `send:Ctrl-B` |
+
+`send:Ctrl-B` stands for Cmd+B on macOS. In a text field of DevTools, such as the
+console or the search of the tree, these keys are left alone, and Escape leaves the
+field.
 
 ## Marks and sessions
 
@@ -211,6 +425,7 @@ It runs without the user's settings code, and web pages can't see it.
 - Hint labels are anonymous content, which pages can't observe.
 - A command from a content process that needs a text, such as the name of a mark, gets
   one key from it at most, or 2000 characters to search for or to translate.
+- The rows of the help are shown as text and are limited in number and length.
 - A search alias can't add a search engine without the user's consent.
 - Only the add-on's own pages can choose the settings file, and
   `readConfigFile` reads no other file, whatever a content process asks for.
