@@ -99,6 +99,13 @@ add_task(async function test_file_from_pref() {
       "So does the one for the site"
     );
   });
+  await withFocusedTab("about:blank", async () => {
+    let next = BrowserTestUtils.addTab(gBrowser, SYNTHETIC_PAGE);
+    type(",n");
+    await TestUtils.waitForCondition(() => gBrowser.selectedTab == next);
+    ok(true, "The keys of the user work in a blank tab");
+    BrowserTestUtils.removeTab(next);
+  });
 });
 
 add_task(async function test_edited_and_missing_file() {

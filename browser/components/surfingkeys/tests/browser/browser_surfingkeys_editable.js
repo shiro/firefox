@@ -86,6 +86,40 @@ add_task(async function test_fields_with_addon() {
   }
 });
 
+// As the cursor in GitHub's code view, which has a shortcut on "y".
+async function checkReadOnlyField(browser, attribute) {
+  await SpecialPowers.spawn(browser, [attribute], name => {
+    let { document } = content;
+    document.body.innerHTML = `<textarea id=t inputmode=none ${name}></textarea>`;
+    content.wrappedJSObject.eval(
+      "window.keys = []; t.onkeydown = e => keys.push(e.key)"
+    );
+  });
+  await BrowserTestUtils.synthesizeMouseAtCenter("#t", {}, browser);
+  await SimpleTest.promiseClipboardChange(browser.currentURI.spec, () =>
+    type("yy")
+  );
+  let keys = await SpecialPowers.spawn(browser, [], () =>
+    content.wrappedJSObject.keys.join()
+  );
+  is(keys, "", `The page gets no key with ${attribute}`);
+}
+
+async function checkReadOnlyFields(hasAddon) {
+  for (let attribute of ["readonly", "aria-readonly=true"]) {
+    await withFocusedTab(SYNTHETIC_PAGE, async browser => {
+      if (hasAddon) {
+        await waitForClaim(browser);
+      }
+      await checkReadOnlyField(browser, attribute);
+    });
+  }
+}
+
+add_task(async function test_read_only_fields_with_addon() {
+  await checkReadOnlyFields(true);
+});
+
 add_task(async function test_fields_without_addon() {
   await disableAddon();
   for (let [setUp, getText] of FIELDS) {
@@ -93,6 +127,7 @@ add_task(async function test_fields_without_addon() {
       checkField(browser, setUp, getText)
     );
   }
+  await checkReadOnlyFields(false);
 });
 
 // The page is busy when the keys are pressed, and moves the focus before it gets

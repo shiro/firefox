@@ -1,5 +1,5 @@
 diff --git a/src/background/firefox.js b/src/background/firefox.js
-index 5a1cf12..ef7f304 100644
+index 5a1cf12..12a0b9f 100644
 --- a/src/background/firefox.js
 +++ b/src/background/firefox.js
 @@ -9,7 +9,12 @@ import {
@@ -124,8 +124,26 @@ index 5a1cf12..ef7f304 100644
              _response(message, sendResponse, {
                  containers: containers
              });
+@@ -65,7 +155,17 @@ function getLatestHistoryItem(text, maxResults, cb) {
+     });
+ }
+ 
++// A message to a tab without the content script ends up in the browser console.
++const tabsWithContentScript = new Set();
++chrome.runtime.onMessage.addListener((message, { tab }) => {
++    if (tab) {
++        tabsWithContentScript.add(tab.id);
++    }
++});
++chrome.tabs.onRemoved.addListener((tabId) => tabsWithContentScript.delete(tabId));
++
+ start({
++    hasContentScript: (tabId) => tabsWithContentScript.has(tabId),
+     name: "Firefox",
+     detectTabTitleChange: true,
+     getLatestHistoryItem,
 diff --git a/src/background/start.js b/src/background/start.js
-index 43b2cef..9b512c8 100644
+index 43b2cef..c4e14a5 100644
 --- a/src/background/start.js
 +++ b/src/background/start.js
 @@ -9,6 +9,12 @@ function request(url, onReady, headers, data, onException) {
@@ -141,8 +159,13 @@ index 43b2cef..9b512c8 100644
      fetch(url, {
          method: (data !== undefined) ? "POST" : "GET",
          headers,
-@@ -508,7 +514,7 @@ function start(browser) {
+@@ -506,9 +512,12 @@ function start(browser) {
+     }
+ 
      function sendTabMessage(tabId, frameId, message) {
++        if (browser.hasContentScript && !browser.hasContentScript(tabId)) {
++            return;
++        }
          const opts = (frameId === -1) ? undefined : {frameId: frameId};
          // use catch to suppress Uncaught (in promise) Error on sending message to unsupported tabs like chrome://
 -        const p = chrome.tabs.sendMessage(tabId, message, opts);
@@ -150,6 +173,27 @@ index 43b2cef..9b512c8 100644
          if (p) {
              p.catch((e) => {});
          }
+diff --git a/src/content_scripts/common/utils.js b/src/content_scripts/common/utils.js
+index 7ed919f..1ccf82e 100644
+--- a/src/content_scripts/common/utils.js
++++ b/src/content_scripts/common/utils.js
+@@ -391,10 +391,16 @@ function toggleQuote() {
+ }
+ 
+ function isEditable(element) {
++    // Such as the cursor in GitHub's code view: nothing can be typed there.
++    if (element && /^(input|textarea)$/.test(element.localName)
++        && (element.readOnly || element.getAttribute('aria-readonly') === 'true')) {
++        return false;
++    }
+     return element
+         && !element.disabled && (element.localName === 'textarea'
+         || element.localName === 'select'
+         || element.isContentEditable
++        || (element.ownerDocument || element).designMode === 'on'
+         || (element.matches && element.matches(runtime.conf.editableSelector))
+         || (element.localName === 'input' && /^(?!button|checkbox|file|hidden|image|radio|reset|submit)/i.test(element.type)));
+ }
 diff --git a/src/content_scripts/content.js b/src/content_scripts/content.js
 index 4428c6a..b525cb5 100644
 --- a/src/content_scripts/content.js
@@ -173,10 +217,10 @@ index 4428c6a..b525cb5 100644
  
      dispatchSKEvent('defaultSettingsLoaded', {normal, api});
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..a20e52e 100644
+index 509c280..74c8d34 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,357 @@
+@@ -1,3 +1,363 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -527,7 +571,13 @@ index 509c280..a20e52e 100644
 +    });
 +});
 +
-+start({
++/*
++ * The browser has the keys in a blank tab. A blank frame, or a window that a page has opened,
++ * has the origin of that page instead, and with it the user's mappings.
++ */
++const isBlankTab = window === top && window.origin === "null" && document.URL === "about:blank";
++
++isBlankTab || start({
 +    usePdfViewer: () => {},
 +    readText: () => {},
 +    plugin: (modules) => {
@@ -535,6 +585,25 @@ index 509c280..a20e52e 100644
 +        useURLBar(front);
 +    },
 +});
+diff --git a/src/content_scripts/front.js b/src/content_scripts/front.js
+index 1d2b366..c1e013a 100644
+--- a/src/content_scripts/front.js
++++ b/src/content_scripts/front.js
+@@ -44,11 +44,12 @@ function createFront(insert, normal, hints, visual, browser) {
+     }
+ 
+     // The top frame's relay, created on first use. Not for what does not need one:
+-    // hiding a keystroke nobody was shown, or anything before document.body exists,
++    // hiding what nobody was shown, or anything before document.body exists,
+     // which the frontend iframe cannot be attached without (#2132).
+     function withUiHost(message, cb) {
+         if (!frontendPromise) {
+-            if (message.action === "hideKeystroke" || document.body === null) {
++            if (["hideKeystroke", "hidePopup"].includes(message.action) || document.body === null
++                || message.action === "showStatus" && ![message.contents].flat().some(Boolean)) {
+                 return;
+             }
+             newFrontEnd();
 diff --git a/src/content_scripts/options.js b/src/content_scripts/options.js
 index 0bfe2bb..e3a6999 100644
 --- a/src/content_scripts/options.js

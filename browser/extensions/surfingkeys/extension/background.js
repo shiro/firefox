@@ -1451,6 +1451,9 @@ function start(browser) {
     }
 
     function sendTabMessage(tabId, frameId, message) {
+        if (browser.hasContentScript && !browser.hasContentScript(tabId)) {
+            return;
+        }
         const opts = (frameId === -1) ? undefined : {frameId: frameId};
         // use catch to suppress Uncaught (in promise) Error on sending message to unsupported tabs like chrome://
         const p = (globalThis.browser || chrome).tabs.sendMessage(tabId, message, opts);
@@ -4317,7 +4320,17 @@ function getLatestHistoryItem(text, maxResults, cb) {
     });
 }
 
+// A message to a tab without the content script ends up in the browser console.
+const tabsWithContentScript = new Set();
+chrome.runtime.onMessage.addListener((message, { tab }) => {
+    if (tab) {
+        tabsWithContentScript.add(tab.id);
+    }
+});
+chrome.tabs.onRemoved.addListener((tabId) => tabsWithContentScript.delete(tabId));
+
 (0,_start_js__WEBPACK_IMPORTED_MODULE_0__.start)({
+    hasContentScript: (tabId) => tabsWithContentScript.has(tabId),
     name: "Firefox",
     detectTabTitleChange: true,
     getLatestHistoryItem,

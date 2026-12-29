@@ -6993,10 +6993,16 @@ function toggleQuote() {
 }
 
 function isEditable(element) {
+    // Such as the cursor in GitHub's code view: nothing can be typed there.
+    if (element && /^(input|textarea)$/.test(element.localName)
+        && (element.readOnly || element.getAttribute('aria-readonly') === 'true')) {
+        return false;
+    }
     return element
         && !element.disabled && (element.localName === 'textarea'
         || element.localName === 'select'
         || element.isContentEditable
+        || (element.ownerDocument || element).designMode === 'on'
         || (element.matches && element.matches(_runtime_js__WEBPACK_IMPORTED_MODULE_2__.runtime.conf.editableSelector))
         || (element.localName === 'input' && /^(?!button|checkbox|file|hidden|image|radio|reset|submit)/i.test(element.type)));
 }
@@ -9043,11 +9049,12 @@ function createFront(insert, normal, hints, visual, browser) {
     }
 
     // The top frame's relay, created on first use. Not for what does not need one:
-    // hiding a keystroke nobody was shown, or anything before document.body exists,
+    // hiding what nobody was shown, or anything before document.body exists,
     // which the frontend iframe cannot be attached without (#2132).
     function withUiHost(message, cb) {
         if (!frontendPromise) {
-            if (message.action === "hideKeystroke" || document.body === null) {
+            if (["hideKeystroke", "hidePopup"].includes(message.action) || document.body === null
+                || message.action === "showStatus" && ![message.contents].flat().some(Boolean)) {
                 return;
             }
             newFrontEnd();
@@ -13334,7 +13341,13 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
     });
 });
 
-(0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
+/*
+ * The browser has the keys in a blank tab. A blank frame, or a window that a page has opened,
+ * has the origin of that page instead, and with it the user's mappings.
+ */
+const isBlankTab = window === top && window.origin === "null" && document.URL === "about:blank";
+
+isBlankTab || (0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
     usePdfViewer: () => {},
     readText: () => {},
     plugin: (modules) => {

@@ -24184,10 +24184,16 @@ function toggleQuote() {
 }
 
 function isEditable(element) {
+    // Such as the cursor in GitHub's code view: nothing can be typed there.
+    if (element && /^(input|textarea)$/.test(element.localName)
+        && (element.readOnly || element.getAttribute('aria-readonly') === 'true')) {
+        return false;
+    }
     return element
         && !element.disabled && (element.localName === 'textarea'
         || element.localName === 'select'
         || element.isContentEditable
+        || (element.ownerDocument || element).designMode === 'on'
         || (element.matches && element.matches(_runtime_js__WEBPACK_IMPORTED_MODULE_2__.runtime.conf.editableSelector))
         || (element.localName === 'input' && /^(?!button|checkbox|file|hidden|image|radio|reset|submit)/i.test(element.type)));
 }

@@ -582,6 +582,14 @@ export class SurfingkeysChild extends JSWindowActorChild {
     if (event.isComposing || event.keyCode == event.DOM_VK_PROCESSKEY) {
       return true;
     }
+    // Some pages use one as a cursor, such as GitHub in its code view.
+    let { localName, readOnly, ariaReadOnly } = event.composedTarget;
+    if (
+      (localName == "input" || localName == "textarea") &&
+      (readOnly || ariaReadOnly == "true")
+    ) {
+      return false;
+    }
     let { IMEStatus } = this.contentWindow.windowUtils;
     return (
       IMEStatus == Ci.nsIDOMWindowUtils.IME_STATUS_ENABLED ||

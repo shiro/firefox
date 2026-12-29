@@ -33,6 +33,7 @@ If a patch no longer applies, fix it in a checkout and write it back with
 - claims the keys of a page and passes the key configuration to
   `browser/components/surfingkeys/`, see the README there
 - adds `api.nativeCommand`
+- takes the keys in read-only fields, where nothing can be typed
 - opens the URL bar in place of the omnibar where it can show the same
 - lets the browser read marks and sessions from the storage of the add-on
 - passes on the sites that Surfingkeys is turned off for
