@@ -4210,11 +4210,12 @@ function _getContainerName(self, _response) {
 }
 
 /*
- * Marks and sessions stay in the storage of the add-on, so that they are the same on all
+ * Marks, sessions and past searches stay in the storage of the add-on, so that they are the same on all
  * pages. The browser asks for them here.
  */
 async function answerBrowser(self, name, data) {
-    const { marks = {}, sessions = {} } = await browser.storage.local.get(["marks", "sessions"]);
+    const { findHistory = [], marks = {}, sessions = {} } =
+        await browser.storage.local.get(["findHistory", "marks", "sessions"]);
     switch (name) {
         case "getMarks":
             return marks;
@@ -4223,6 +4224,11 @@ async function answerBrowser(self, name, data) {
             self.addVIMark({ mark: { [mark]: info } });
             break;
         }
+        case "getFindHistory":
+            return findHistory;
+        case "addFindHistory":
+            self.updateInputHistory({ find: data.query });
+            break;
         case "getSessions":
             return Object.entries(sessions).map(([name, { tabs }]) => ({
                 name,

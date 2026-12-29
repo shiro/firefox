@@ -144,6 +144,7 @@ class WindowKeys {
   #credits = new WeakMap();
   #consumed = new Set();
   #sequence = null;
+  #status = "";
   // Follows the keys that pages get, to know when one starts to open a mark.
   #page = null;
   #typedTimer = null;
@@ -156,29 +157,37 @@ class WindowKeys {
     this.tabHistory = new TabHistory(win.gBrowser);
     win.addEventListener("keydown", this, true);
     win.addEventListener("keyup", this, true);
+    win.addEventListener("TabSelect", this);
     win.addEventListener("mousedown", this, true);
   }
 
   uninit() {
     this.#win.removeEventListener("keydown", this, true);
     this.#win.removeEventListener("keyup", this, true);
+    this.#win.removeEventListener("TabSelect", this);
     this.#win.removeEventListener("mousedown", this, true);
   }
 
   /**
    * Shows the keys of an unfinished sequence where links are shown, unless the
-   * rest of it follows quickly.
+   * rest of it follows quickly. The status of a search and of visual mode is
+   * shown there too, and comes back after them.
    *
    * @param {string} typed
+   * @param {boolean} [isStatus]
    */
-  showTyped(typed) {
+  showTyped(typed, isStatus) {
     let win = this.#win;
     win.clearTimeout(this.#typedTimer);
+    if (isStatus) {
+      this.#status = typed;
+    }
+    typed ||= this.#status;
     let show = () => {
       win.XULBrowserWindow.defaultStatus = typed;
       win.StatusPanel.update();
     };
-    if (typed && !win.XULBrowserWindow.defaultStatus) {
+    if (typed && !isStatus && !win.XULBrowserWindow.defaultStatus) {
       this.#typedTimer = win.setTimeout(show, TYPED_DELAY_MS);
     } else if (typed != win.XULBrowserWindow.defaultStatus) {
       show();
@@ -205,6 +214,11 @@ class WindowKeys {
     }
     if (event.type == "mousedown") {
       this.#resetPageKeys();
+      return;
+    }
+    if (event.type == "TabSelect") {
+      this.#resetPageKeys();
+      this.showTyped("", true);
       return;
     }
     if (event.type == "keyup") {
@@ -689,8 +703,8 @@ export const Surfingkeys = {
     return this._windows.get(win)?.tabHistory;
   },
 
-  showTyped(win, typed) {
-    this._windows.get(win)?.showTyped(typed);
+  showTyped(win, typed, isStatus) {
+    this._windows.get(win)?.showTyped(typed, isStatus);
   },
 
   // For the page of the add-on that lists the keys.
