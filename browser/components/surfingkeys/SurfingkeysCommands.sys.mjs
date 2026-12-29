@@ -115,6 +115,18 @@ export const COMMANDS = {
       win.openWebLinkIn(`${url.origin}/`, "current");
     }
   },
+  async nextFrame({ gBrowser }) {
+    let contexts =
+      gBrowser.selectedBrowser.browsingContext.getAllBrowsingContextsInSubtree();
+    let start = contexts.indexOf(Services.focus.focusedContentBrowsingContext);
+    for (let step = 1; step < contexts.length; step++) {
+      if (await focusFrame(contexts[(start + step) % contexts.length])) {
+        return;
+      }
+    }
+  },
+  topFrame: ({ gBrowser }) =>
+    focusFrame(gBrowser.selectedBrowser.browsingContext),
   viewSource: win =>
     win.BrowserCommands.viewSource(win.gBrowser.selectedBrowser),
   copyTitle: win => copyText(win, win.gBrowser.selectedBrowser.contentTitle),
@@ -231,6 +243,11 @@ export const DESCRIPTIONS = {
   scrollBottom: "Scroll to the bottom",
   scrollLeftmost: "Scroll to the far left",
   scrollRightmost: "Scroll to the far right",
+  nextScrollArea: "Scroll the next scrollable area",
+  resetScrollArea: "Scroll the first scrollable area again",
+  hintScrollArea: "Choose the area to scroll",
+  nextFrame: "Go to the next frame",
+  topFrame: "Go back to the top frame",
   scrollToPercentage: "Scroll to a percentage of the page",
   focusInput: "Go to the first text field",
   nextPage: "Follow the link to the next page",
@@ -413,6 +430,17 @@ export function adoptTabs(win, tabs) {
     if (tab.documentGlobal != win) {
       win.gBrowser.adoptTab(tab, { tabIndex: win.gBrowser.tabs.length });
     }
+  }
+}
+
+async function focusFrame(context) {
+  try {
+    return await context.currentWindowGlobal
+      .getActor("Surfingkeys")
+      .sendQuery("FocusFrame");
+  } catch {
+    // The frame may be gone.
+    return false;
   }
 }
 
