@@ -42,6 +42,22 @@ async function waitForPositions(browser, expected, message) {
   Assert.deepEqual(positions, expected, message);
 }
 
+add_setup(async function () {
+  // No default key goes to the next area.
+  let file = await IOUtils.createUniqueFile(PathUtils.tempDir, "areas.js");
+  await IOUtils.writeUTF8(
+    file,
+    `api.mapkey("cs", "Next area", api.nativeCommand("nextScrollArea"));`
+  );
+  registerCleanupFunction(async () => {
+    Services.prefs.clearUserPref("browser.surfingkeys.configFile");
+    Surfingkeys.setConfig(null);
+    await IOUtils.remove(file);
+  });
+  await Surfingkeys.useConfigFile(file);
+  is(Surfingkeys.configError, "", "The settings have no error");
+});
+
 for (let hasAddon of [true, false]) {
   add_task(async function test_areas() {
     if (!hasAddon) {
@@ -85,11 +101,11 @@ for (let hasAddon of [true, false]) {
         { page: [0, 70], outer: [0, 70], inner: [35, 140] },
         "gg uses the area too"
       );
-      type("cSgg");
+      type("ssgg");
       await waitForPositions(
         browser,
         { outer: [0, 70], inner: [35, 140] },
-        "cS goes back to the page"
+        "ss goes back to the page"
       );
 
       type("cscsj");
@@ -130,7 +146,7 @@ for (let hasAddon of [true, false]) {
       let frame = browser.browsingContext.children.find(
         ({ currentURI }) => currentURI.host == "example.org"
       );
-      type(";fs");
+      type("sf");
       let session = await TestUtils.waitForCondition(() => {
         let current = HintSession.get(browser);
         return current?.getLabel(0) && current;
@@ -142,7 +158,7 @@ for (let hasAddon of [true, false]) {
       await waitForPositions(
         browser,
         { inner: [0, 70] },
-        ";fs chooses an area by its label"
+        "sf chooses an area by its label"
       );
 
       type("w");

@@ -14,6 +14,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
 });
 
+const PANEL_HOST_STYLE =
+  "position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;";
 const HIGHLIGHT_MS = 400;
 const HIGHLIGHT_STYLE = `
   position: fixed;
@@ -38,13 +40,39 @@ export class SurfingkeysScroller {
   // An area the user has chosen, and what had the focus at that time.
   #chosen = null;
   #highlight = null;
+  #isBrowser;
   #largest = null;
   // Where the browser's own smooth scrolling will end.
   #pending = null;
   #window;
 
-  constructor(window) {
+  /**
+   * @param {Window} window
+   * @param {object} [options]
+   * @param {boolean} [options.isBrowser]
+   *   Whether this is a window of the browser itself, where only a chosen area
+   *   is scrolled, wherever the focus is.
+   */
+  constructor(window, { isBrowser = false } = {}) {
     this.#window = window;
+    this.#isBrowser = isBrowser;
+  }
+
+  get hasChosen() {
+    let chosen = this.#chosen?.area.deref();
+    return !!chosen && this.#isUsable(chosen);
+  }
+
+  /**
+   * @param {Node} node
+   * @returns {boolean} Whether it is in the chosen area.
+   */
+  isInChosen(node) {
+    let area = this.#chosen?.area.deref();
+    while (node && node != area) {
+      node = node.flattenedTreeParentNode;
+    }
+    return !!node;
   }
 
   get position() {
@@ -233,12 +261,13 @@ export class SurfingkeysScroller {
   /**
    * All areas that can be scrolled, the document first.
    *
+   * @param {Element} [within] Only those in this element.
    * @returns {Element[]}
    */
-  getAreas() {
+  getAreas(within) {
     let { document } = this.#window;
     let areas = [];
-    for (let element of lazy.iterateElements(document)) {
+    for (let element of lazy.iterateElements(within ?? document)) {
       if (
         element != document.scrollingElement &&
         this.#canScroll(element) &&
@@ -248,7 +277,7 @@ export class SurfingkeysScroller {
       }
     }
     let root = document.scrollingElement;
-    if (root && this.#canScroll(root)) {
+    if (!within && root && this.#canScroll(root)) {
       areas.unshift(root);
     }
     return areas;
@@ -299,13 +328,32 @@ export class SurfingkeysScroller {
     if (area && area != document.scrollingElement) {
       rect = area.getBoundingClientRect();
     }
-    let content = document.insertAnonymousContent();
+    // Anonymous content is below all panels.
+    let panel = this.#isBrowser && area?.closest("panel");
+    let content;
+    let root;
+    if (panel) {
+      content = document.createElement("div");
+      content.style.cssText = PANEL_HOST_STYLE;
+      panel.append(content);
+      root = content;
+      let origin = content.getBoundingClientRect();
+      rect = new this.#window.DOMRect(
+        rect.left - origin.left,
+        rect.top - origin.top,
+        rect.width,
+        rect.height
+      );
+    } else {
+      content = document.insertAnonymousContent();
+      ({ root } = content);
+    }
     let box = document.createElement("div");
     box.style.cssText = HIGHLIGHT_STYLE;
     for (let side of ["left", "top", "width", "height"]) {
       box.style[side] = `${rect[side]}px`;
     }
-    content.root.append(box);
+    root.append(box);
     this.#highlight = content;
     this.#window.setTimeout(() => {
       if (this.#highlight == content) {
@@ -315,7 +363,10 @@ export class SurfingkeysScroller {
   }
 
   #endHighlight() {
-    if (this.#highlight) {
+    if (Element.isInstance(this.#highlight)) {
+      this.#highlight.remove();
+      this.#highlight = null;
+    } else if (this.#highlight) {
       try {
         this.#window.document.removeAnonymousContent(this.#highlight);
       } catch {}
@@ -334,8 +385,11 @@ export class SurfingkeysScroller {
 
   #find(isHorizontal) {
     let { document } = this.#window;
-    let place = this.#getFocusPlace();
     let chosen = this.#chosen?.area.deref();
+    if (this.#isBrowser) {
+      return chosen && this.#isUsable(chosen, isHorizontal) ? chosen : null;
+    }
+    let place = this.#getFocusPlace();
     if (chosen && this.#isUsable(chosen, isHorizontal)) {
       if (place == this.#chosen.place) {
         return chosen;

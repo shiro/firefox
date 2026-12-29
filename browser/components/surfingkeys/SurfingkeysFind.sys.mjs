@@ -157,7 +157,10 @@ class Prompt {
    * @param {string} key
    */
   type(key) {
-    if (key == "Enter") {
+    if (key == "Escape") {
+      this.#cancel();
+      this.#browser.focus();
+    } else if (key == "Enter") {
       this.#finish(false);
     } else {
       this.#input.setRangeText(key, this.#early, this.#early, "end");
@@ -227,7 +230,7 @@ function addToHistory(win, query) {
   Surfingkeys.askAddon("addFindHistory", { query }).catch(console.error);
 }
 
-function send(context, name, data) {
+export function send(context, name, data) {
   try {
     context.currentWindowGlobal
       .getActor("Surfingkeys")
@@ -236,7 +239,7 @@ function send(context, name, data) {
 }
 
 // The frame that the user is in.
-function getContext({ gBrowser }) {
+export function getContext({ gBrowser }) {
   let { browsingContext } = gBrowser.selectedBrowser;
   let focused = Services.focus.focusedContentBrowsingContext;
   return focused?.top == browsingContext ? focused : browsingContext;
