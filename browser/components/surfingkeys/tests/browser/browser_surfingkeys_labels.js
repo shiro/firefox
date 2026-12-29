@@ -139,6 +139,13 @@ add_task(async function test_frames_of_areas() {
       "No label covers another"
     );
 
+    let getVisibility = () => getComputedStyle(labels[0]).visibility;
+    EventUtils.synthesizeKey(" ", { type: "keydown" });
+    is(getVisibility(), "hidden", "Space hides the labels");
+    EventUtils.synthesizeKey(" ", { type: "keyup" });
+    is(getVisibility(), "visible", "Until it is up again");
+    ok(BrowserHints.get(window).isOpen, "The hints go on");
+
     type(["KEY_Escape"]);
     let hidden = BrowserTestUtils.waitForEvent(panel, "popuphidden");
     panel.hidePopup();

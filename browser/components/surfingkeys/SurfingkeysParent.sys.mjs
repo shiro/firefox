@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import {
+  getHintOptions,
   isCommand,
   isKeyArgument,
   isPageCommand,
@@ -54,6 +55,8 @@ export class HintSession {
   #browser;
   #frames = [];
   #isReady = false;
+  // Whether a letter of the label was typed with Shift.
+  #isShifted = false;
   #labels = [];
   #prefix = "";
   #queue = [];
@@ -87,12 +90,14 @@ export class HintSession {
     this.#options = options;
   }
 
-  async #collect() {
+  async #collect(isRefresh = false) {
     let isPopup =
       this.#browser.getAttribute("messagemanagergroup") == "webext-browsers";
     let name = isPopup ? "SurfingkeysPopup" : "Surfingkeys";
+    let { filter, origin } = this.#options;
     let actors = this.#browser.browsingContext
       .getAllBrowsingContextsInSubtree()
+      .filter(context => filter != "given" || context == origin)
       .map(context => {
         try {
           return context.currentWindowGlobal?.getActor(name);
@@ -103,7 +108,9 @@ export class HintSession {
       .filter(Boolean);
     this.#frames = actors.map(actor => ({ actor, first: 0, count: 0 }));
 
-    let counts = await Promise.all(actors.map(actor => this.#ask(actor)));
+    let counts = await Promise.all(
+      actors.map(actor => this.#ask(actor, isRefresh))
+    );
     if (gSessions.get(this.#browser) != this) {
       return;
     }
@@ -113,11 +120,11 @@ export class HintSession {
       this.#frames[index].count = count;
       total += count;
     });
-    if (!total) {
+    if (!total && !isRefresh) {
       this.end();
       return;
     }
-    if (total == 1) {
+    if (total == 1 && !isRefresh) {
       this.#activate(0);
       return;
     }
@@ -132,12 +139,15 @@ export class HintSession {
     this.#queue.splice(0).forEach(key => this.press(key));
   }
 
-  async #ask(actor) {
+  async #ask(actor, isRefresh) {
     let { promise: timeout, resolve } = Promise.withResolvers();
     lazy.setTimeout(resolve, COLLECT_TIMEOUT_MS);
     let count = await Promise.race([
       actor
-        .sendQuery("CollectHints", { filter: this.#options.filter })
+        .sendQuery("CollectHints", {
+          filter: this.#options.filter,
+          isRefresh,
+        })
         .catch(() => 0),
       timeout,
     ]);
@@ -158,6 +168,12 @@ export class HintSession {
       ({ first, count }) => index >= first && index < first + count
     );
     let { action, isMultiple } = this.#options;
+    let isShifted = this.#isShifted;
+    this.#isShifted = false;
+    if (isShifted && action == "current") {
+      let { hintShiftNonActive } = Surfingkeys.config.options;
+      action = hintShiftNonActive ? "background" : "foreground";
+    }
     let isLast = !isMultiple || !this.#isReady;
     if (action == "inspect") {
       gInspectPicks.add(this.#browser);
@@ -166,6 +182,7 @@ export class HintSession {
       index: index - frame.first,
       action,
       isMultiple: !isLast,
+      isShifted,
     });
     if (!isLast) {
       this.#prefix = "";
@@ -190,6 +207,7 @@ export class HintSession {
     if (key == "<Backspace>") {
       this.#prefix = this.#prefix.slice(0, -1);
     } else {
+      this.#isShifted ||= key.length == 1 && key != key.toLowerCase();
       this.#prefix += key.toLowerCase();
     }
     let index = this.#labels.indexOf(this.#prefix);
@@ -202,6 +220,30 @@ export class HintSession {
       return;
     }
     this.#filter();
+  }
+
+  /**
+   * Hides the labels as long as the user wants to see what is below them.
+   *
+   * @param {boolean} isPeeking
+   */
+  peek(isPeeking) {
+    for (let { actor } of this.#frames) {
+      this.#send(actor, "PeekHints", { isPeeking });
+    }
+  }
+
+  /**
+   * Labels what is there after the page was scrolled.
+   */
+  refresh() {
+    if (this.#isReady && !this.#prefix) {
+      this.#isReady = false;
+      this.#collect(true).catch(ex => {
+        console.error(ex);
+        this.end();
+      });
+    }
   }
 
   #filter() {
@@ -235,7 +277,8 @@ export class SurfingkeysParent extends JSWindowActorParent {
       case "Command": {
         let command = data?.command;
         if (
-          !isCommand(command) ||
+          typeof command != "string" ||
+          !(isCommand(command) || getHintOptions(command)) ||
           (isPageCommand(command) && !isScrollCommand(command))
         ) {
           return;
@@ -246,6 +289,7 @@ export class SurfingkeysParent extends JSWindowActorParent {
             argument: data.argument,
             key: isScrollCommand(command) ? data.key : undefined,
             last: data.last,
+            origin: this.browsingContext,
             prompt: Number.isInteger(data.prompt) ? data.prompt : undefined,
             text: takesText(command) ? getText(data.text) : undefined,
           });
@@ -318,6 +362,12 @@ export class SurfingkeysParent extends JSWindowActorParent {
         }
         break;
       }
+      case "PeekHints":
+        HintSession.get(browser)?.peek(!!data?.isPeeking);
+        break;
+      case "RefreshHints":
+        HintSession.get(browser)?.refresh();
+        break;
       case "CancelHints":
         HintSession.get(browser)?.end();
         this.sendAsyncMessage("HideHints");
