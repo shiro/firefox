@@ -9,6 +9,7 @@ MOZ_SRC_FILES += [
     "SurfingkeysEngines.sys.mjs",
     "SurfingkeysFind.sys.mjs",
     "SurfingkeysFind.worker.js",
+    "SurfingkeysHelp.sys.mjs",
     "SurfingkeysHints.sys.mjs",
     "SurfingkeysKeys.sys.mjs",
     "SurfingkeysLists.sys.mjs",
@@ -18,6 +19,8 @@ MOZ_SRC_FILES += [
     "SurfingkeysUrlbar.sys.mjs",
     "SurfingkeysVisual.sys.mjs",
 ]
+
+JAR_MANIFESTS += ["jar.mn"]
 
 BROWSER_CHROME_MANIFESTS += ["tests/browser/browser.toml"]
 

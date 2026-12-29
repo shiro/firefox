@@ -31,8 +31,8 @@ with links of the user's own. Set `browser.surfingkeys.urlbar` to false to have 
 omnibar back. It is still used for word translation, containers, the chat with a
 language model and lists with an `onEnter` function of the user's own.
 
-`?` on a page without the add-on opens `native-pages/help.html`, which lists every
-command of this directory with its keys and its name.
+`?` on a page without the add-on shows every command of this directory with its keys
+and its name, over the page (`SurfingkeysHelp.sys.mjs`).
 
 `browser.surfingkeys.enabled` turns the native layer off at runtime. The add-on is
 not affected.
@@ -108,6 +108,21 @@ same steps on a web page with the add-on, one without it, an about: page and a P
 The add-on sends changes made with `vmap` and `vunmap` as `visualRemaps`, in the
 same form as `remaps`.
 
+## The page in Firefox's Settings
+
+`settings.mjs` is the pane `about:preferences#surfingkeys`, with its texts in
+`surfingkeys.ftl`. It is registered in `preferences.js` and has a button in
+`preferences.xhtml`. It opens the editor and the list of keys, chooses the settings
+file, and shows what is wrong with it. So there is a way to the settings even if no key
+leads there.
+
+The user's settings may only run in a content script. `Surfingkeys.reloadConfig` lets
+that happen without a tab: it loads an empty page in a hidden browser in a content
+process and waits for the add-on to pass on the result. This runs after a new file was
+chosen, after a save in the editor, and when a window gets the focus and the file has
+changed since. If the settings have an error, the configuration from before stays and
+`Surfingkeys.configError` has the message.
+
 ## Search engines
 
 `SurfingkeysEngines.sys.mjs` finds the engine of the browser for a search alias. The
@@ -162,8 +177,8 @@ the options, search aliases and the keys of `api.cmap`, which work in the result
 the URL bar. A key that the user has given code of their own is dropped from
 the native layer, since that code can't run there. The parent process checks the
 data with `sanitizeConfig`, shares it with all processes and keeps it in
-`browser.surfingkeys.config` for the next startup. So a change to the file reaches
-about: pages after the next load of a web page.
+`browser.surfingkeys.config` for the next startup. The section on Firefox's Settings
+says when a change is read.
 
 `api.nativeCommand(name)` returns a function for `api.mapkey` that runs a command
 from `SurfingkeysKeys.sys.mjs`. On pages of the add-on it goes through the

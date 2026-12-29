@@ -272,23 +272,23 @@ add_task(async function test_text_and_links_from_settings() {
 });
 
 add_task(async function test_help() {
-  await withFocusedTab("about:license", async () => {
-    let tab = gBrowser.selectedTab;
+  const getHelp = () => document.querySelector(".surfingkeys-help");
+  await withFocusedTab("about:license", async browser => {
     type("?");
-    await TestUtils.waitForCondition(
-      () =>
-        gBrowser.selectedTab != tab &&
-        gBrowser.currentURI.schemeIs("moz-extension")
-    );
-    await SpecialPowers.spawn(gBrowser.selectedBrowser, [], async () => {
-      await ContentTaskUtils.waitForCondition(
-        () => content.document.documentElement?.dataset.ready
-      );
-      ok(
-        content.document.body.textContent.includes("duplicateTab"),
-        "The page lists the commands"
-      );
-    });
-    closeTabsAfter(tab);
+    await TestUtils.waitForCondition(getHelp);
+    let help = getHelp();
+    is(document.activeElement, help, "The help has the focus");
+    ok(help.textContent.includes("duplicateTab"), "It lists the commands");
+    type("j");
+    is(help.scrollTop, 70, "j scrolls it");
+    type("x");
+    ok(browser.isConnected, "Other keys do nothing");
+    EventUtils.synthesizeKey("KEY_Escape");
+    ok(!getHelp(), "Escape closes it");
+    is(document.activeElement, browser, "The page has the focus again");
+    type("?");
+    await TestUtils.waitForCondition(getHelp);
+    gURLBar.focus();
+    ok(!getHelp(), "It closes when the focus goes elsewhere");
   });
 });
