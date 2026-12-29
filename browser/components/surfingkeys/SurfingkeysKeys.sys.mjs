@@ -467,6 +467,12 @@ function isPattern(pattern, flags) {
   return pattern.length <= MAX_PATTERN_LENGTH;
 }
 
+const isWebAddress = value =>
+  typeof value == "string" &&
+  value.length <= MAX_PATTERN_LENGTH &&
+  !/\s/.test(value) &&
+  /^https?:$/.test(URL.parse(value)?.protocol);
+
 function sanitizeSite(site) {
   let { pattern, flags, keys, source, only } = site ?? {};
   if (typeof pattern != "string" || typeof flags != "string") {
@@ -516,15 +522,12 @@ export function sanitizeConfig(config) {
     visualRemaps: {},
   };
   for (let [alias, engine] of Object.entries(engines ?? {}).slice(0, 100)) {
-    let { name, url } = engine ?? {};
-    if (
-      ALIAS.test(alias) &&
-      isKeys(name) &&
-      typeof url == "string" &&
-      url.length <= MAX_PATTERN_LENGTH &&
-      /^https?:$/.test(URL.parse(url)?.protocol)
-    ) {
-      result.engines[alias] = { name, url };
+    let { name, url, suggestUrl } = engine ?? {};
+    if (ALIAS.test(alias) && isKeys(name) && isWebAddress(url)) {
+      result.engines[alias] = { name: name.replace(/\s+/g, " "), url };
+      if (isWebAddress(suggestUrl)) {
+        result.engines[alias].suggestUrl = suggestUrl;
+      }
     }
   }
   for (let [key, source] of Object.entries(urlbarKeys ?? {}).slice(0, 100)) {

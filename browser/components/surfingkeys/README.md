@@ -108,6 +108,22 @@ same steps on a web page with the add-on, one without it, an about: page and a P
 The add-on sends changes made with `vmap` and `vunmap` as `visualRemaps`, in the
 same form as `remaps`.
 
+## Search engines
+
+`SurfingkeysEngines.sys.mjs` finds the engine of the browser for a search alias. The
+whole address has to be the same, so two aliases on one site are two engines. When
+an alias has no engine yet, one question lists all those of the settings that are
+missing, with their addresses, and adds them if the user agrees. It keeps a record
+in `browser.surfingkeys.engines`, and an engine goes away again with its alias unless
+the user has changed it since or made it the default. Nothing else about the user's
+engines changes.
+
+In the URL bar, an alias of the user's and a space select its engine. After a key of
+Surfingkeys has opened the bar, this includes the default aliases, as in the omnibar.
+A keyword that is set in Firefox comes first. The address for suggestions is passed
+on, and Firefox reads it if the answer has the form of OpenSearch. A parser function
+in the settings is the add-on's only.
+
 ## Focus
 
 The parent process learns about focus changes in a page late, so it never decides

@@ -14,7 +14,8 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   PanelPopup: "resource:///modules/ExtensionPopups.sys.mjs",
-  SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+  SurfingkeysEngines:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysEngines.sys.mjs",
   ProvidersManager:
     "moz-src:///browser/components/urlbar/UrlbarProvidersManager.sys.mjs",
   UrlbarResult: "chrome://browser/content/urlbar/UrlbarResult.mjs",
@@ -164,47 +165,6 @@ class ProviderSurfingkeys extends UrlbarProvider {
 
 const ACTION_ICON = "chrome://global/skin/icons/arrow-right.svg";
 
-const getHost = url => URL.parse(url)?.hostname.replace(/^www\./, "");
-
-/**
- * Finds the search engine of the browser for a Surfingkeys search alias. An
- * engine that the browser doesn't have is added to the user's own ones, once
- * they have agreed to its address.
- *
- * @param {Window} win
- * @param {{name: string, url: string}} alias
- *   The URL has {0} for the search terms, or they are added to the end.
- * @returns {Promise<?SearchEngine>}
- */
-async function getEngine(win, { name, url }) {
-  if (!url.includes("{0}")) {
-    url += "{0}";
-  }
-  let host = getHost(url.replace("{0}", ""));
-  let engines = await lazy.SearchService.getVisibleEngines();
-  let getEngineHost = engine => getHost(engine.getSubmission("x")?.uri.spec);
-  let engine = engines.find(other => getEngineHost(other) == host);
-  if (engine) {
-    return engine;
-  }
-  if (lazy.SearchService.getEngineByName(name)) {
-    name = `${name} (${host})`;
-  }
-  let prompt = await Services.prompt.asyncConfirm(
-    win.gBrowser.selectedBrowser.browsingContext,
-    Services.prompt.MODAL_TYPE_TAB,
-    "Surfingkeys",
-    `Add the search engine “${name}”? It sends your searches to ${host}.`
-  );
-  if (!prompt.get("ok")) {
-    return null;
-  }
-  return lazy.SearchService.addUserEngine({
-    name,
-    url: url.replace("{0}", "{searchTerms}"),
-  });
-}
-
 // Opens the Vim editor, unless the user has mapped it to something else.
 const EDIT_KEY = "<Ctrl-i>";
 
@@ -229,14 +189,14 @@ export const SurfingkeysUrlbar = {
    * @param {object} options
    * @param {boolean} [options.newTab] Whether to open a new tab first.
    * @param {string} [options.restrict] A name from RESTRICT_TOKENS.
-   * @param {{name: string, url: string}} [options.alias]
-   *   A search alias from Surfingkeys.
+   * @param {string} [options.alias] A search alias from Surfingkeys.
    * @param {string} [options.list] A name from LISTS. More options are for it.
    * @param {string} [options.text] What to search for.
    */
   async open(win, options) {
     let { newTab, restrict, alias, list, text = "" } = options;
-    let searchEngine = alias && (await getEngine(win, alias));
+    let searchEngine =
+      alias && (await lazy.SurfingkeysEngines.getEngine(win, alias));
     if (alias && !searchEngine) {
       return;
     }
@@ -346,6 +306,17 @@ export const SurfingkeysUrlbar = {
       gURLBar.view.selectBy(1);
       return false;
     }
+    if (key == "<Space>" && !gURLBar.searchMode) {
+      let { value, selectionStart, selectionEnd } = gURLBar;
+      let alias = value.slice(0, selectionStart);
+      if (
+        selectionEnd == value.length &&
+        lazy.SurfingkeysEngines.getAlias(alias, !!session)
+      ) {
+        this._useAlias(win, alias).catch(console.error);
+        return true;
+      }
+    }
     let action = Object.hasOwn(urlbarKeys, key) ? urlbarKeys[key] : null;
     if ((action ?? key) == EDIT_KEY) {
       this._openEditor(win).catch(console.error);
@@ -356,6 +327,27 @@ export const SurfingkeysUrlbar = {
     }
     KEY_ACTIONS[action]?.(gURLBar);
     return Object.hasOwn(KEY_ACTIONS, action);
+  },
+
+  // Switches to a search engine once its alias and a space are typed.
+  async _useAlias(win, alias) {
+    let { gURLBar } = win;
+    let searchEngine = null;
+    if (!(await lazy.SurfingkeysEngines.isKeyword(alias))) {
+      searchEngine = await lazy.SurfingkeysEngines.getEngine(win, alias);
+    }
+    // More can have been typed by now.
+    let { value, selectionStart } = gURLBar;
+    let text = value.slice(alias.length, selectionStart);
+    let session = gSessions.get(win);
+    if (searchEngine) {
+      gURLBar.search(text, { searchEngine, searchModeEntry: "other" });
+    } else {
+      gURLBar.search(`${alias} ${text}`);
+    }
+    if (session) {
+      gSessions.set(win, session);
+    }
   },
 
   // Edits the text of the URL bar with Vim keys, in a page of the add-on. The page is
