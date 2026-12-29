@@ -186,7 +186,11 @@ export function followLink(window, rel, pattern) {
   }
 }
 
-function click(target, action) {
+/**
+ * @param {Element} target
+ * @param {string} action See HINT_COMMANDS.
+ */
+export function click(target, action) {
   let window = target.documentGlobal;
   if (target.namespaceURI == XUL_NS) {
     target.focus();
@@ -243,6 +247,16 @@ function getRect(element) {
 }
 
 /**
+ * @param {Window} window
+ * @param {string} text
+ */
+export function copy(window, text) {
+  Cc["@mozilla.org/widget/clipboardhelper;1"]
+    .getService(Ci.nsIClipboardHelper)
+    .copyString(text, window.windowGlobalChild.windowContext);
+}
+
+/**
  * The link hints of one document.
  */
 export class SurfingkeysHints {
@@ -262,11 +276,15 @@ export class SurfingkeysHints {
    * Finds the elements to label.
    *
    * @param {string} [filter] See HINT_COMMANDS.
-   * @param {Element[]} [targets] The elements, if they are known already.
+   * @param {(Element|Range)[]} [targets] If they are known already.
    * @returns {Promise<number>}
    */
   async collect(filter, targets) {
     targets ??= this.#findClickable(filter);
+    targets.sort((a, b) => {
+      let [first, second] = [getRect(a), getRect(b)];
+      return first.top - second.top || first.left - second.left;
+    });
     if (this.#window.browsingContext.parent) {
       targets = await this.#filterVisibleInTab(targets);
     }
@@ -336,10 +354,7 @@ export class SurfingkeysHints {
         }
       }
     }
-    return [...controls, ...pointers].sort((a, b) => {
-      let [first, second] = [getRect(a), getRect(b)];
-      return first.top - second.top || first.left - second.left;
-    });
+    return [...controls, ...pointers];
   }
 
   #isOnTop(element, rect) {
@@ -366,12 +381,14 @@ export class SurfingkeysHints {
       return targets;
     }
     let { promise, resolve } = Promise.withResolvers();
-    let observer = new this.#window.IntersectionObserver(entries =>
-      resolve(
+    let elementOf = target => target.startContainer?.parentElement ?? target;
+    let observer = new this.#window.IntersectionObserver(entries => {
+      let visible = new Set(
         entries.filter(entry => entry.isIntersecting).map(entry => entry.target)
-      )
-    );
-    targets.forEach(target => observer.observe(target));
+      );
+      resolve(targets.filter(target => visible.has(elementOf(target))));
+    });
+    targets.forEach(target => observer.observe(elementOf(target)));
     let timer = this.#window.setTimeout(
       () => resolve([]),
       VISIBILITY_TIMEOUT_MS
@@ -460,9 +477,7 @@ export class SurfingkeysHints {
       return;
     }
     if (action == "copy") {
-      Cc["@mozilla.org/widget/clipboardhelper;1"]
-        .getService(Ci.nsIClipboardHelper)
-        .copyString(target.href, this.#window.windowGlobalChild.windowContext);
+      copy(this.#window, target.href);
       return;
     }
     this.#isClicking = true;

@@ -8802,7 +8802,7 @@ function _initModules() {
     const api = (0,_common_api_js__WEBPACK_IMPORTED_MODULE_10__["default"])(clipboard, insert, normal, hints, visual, front, _browser);
     (0,_common_default_js__WEBPACK_IMPORTED_MODULE_11__["default"])(api, clipboard, insert, normal, hints, visual, front, _browser);
     if (typeof(_browser.plugin) === "function") {
-        _browser.plugin({ front });
+        _browser.plugin({ front, visual });
     }
 
     (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('defaultSettingsLoaded', {normal, api});
@@ -13037,7 +13037,7 @@ function preferBrowserCommands(api) {
  * A mapping is described by the default keys with the same code, by ":name" if it came from
  * api.nativeCommand, or by null if it is code of the user's own, which only runs here.
  */
-let defaultCodes, defaultKeysByCode, normal, front;
+let normal, front, visual, normalDefaults, visualDefaults;
 let hintCharacters, isSiteSpecific = false;
 const siteRules = [];
 const engines = {}, urlbarKeys = {}, vimMap = [];
@@ -13058,28 +13058,38 @@ function nativeCommand(name) {
     return nativeCommands.get(name);
 }
 
-function getCodesByKeys() {
-    return new Map(normal.mappings.getMetas(() => true).map((meta) => [meta.word, meta.code]));
+function getCodesByKeys(mode) {
+    return new Map(mode.mappings.getMetas(() => true).map((meta) => [meta.word, meta.code]));
 }
 
-function describe(code) {
+function getDefaults(mode) {
+    const codes = getCodesByKeys(mode);
+    const keysByCode = new Map();
+    for (const [keys, code] of codes) {
+        if (!keysByCode.has(code)) {
+            keysByCode.set(code, keys);
+        }
+    }
+    return { mode, codes, keysByCode };
+}
+
+function describe(code, { keysByCode } = normalDefaults) {
     for (const [name, nativeCode] of nativeCommands) {
         if (nativeCode === code) {
             return ":" + name;
         }
     }
-    return defaultKeysByCode.has(code)
-        ? _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(defaultKeysByCode.get(code)) : null;
+    return keysByCode.has(code) ? _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(keysByCode.get(code)) : null;
 }
 
-function getRemaps() {
-    const codes = getCodesByKeys();
+function getRemaps(defaults) {
+    const codes = getCodesByKeys(defaults.mode);
     const remaps = {};
-    for (const keys of new Set([...defaultCodes.keys(), ...codes.keys()])) {
+    for (const keys of new Set([...defaults.codes.keys(), ...codes.keys()])) {
         const code = codes.get(keys);
-        if (code !== defaultCodes.get(keys)) {
-            const source = describe(code);
-            if (source !== null || defaultCodes.has(keys)) {
+        if (code !== defaults.codes.get(keys)) {
+            const source = describe(code, defaults);
+            if (source !== null || defaults.codes.has(keys)) {
                 remaps[_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(keys)] = source;
             }
         }
@@ -13097,20 +13107,27 @@ function getDisabledSites() {
 }
 
 function getNativeConfig() {
-    const { digitForRepeat, nextLinkRegex, prevLinkRegex, scrollStepSize, smoothScroll } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
+    const {
+        caseSensitive, digitForRepeat, modeAfterYank, nextLinkRegex, prevLinkRegex, scrollStepSize,
+        smartCase, smoothScroll
+    } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
     return {
-        remaps: getRemaps(),
+        remaps: getRemaps(normalDefaults),
+        visualRemaps: getRemaps(visualDefaults),
         escapeKeys: _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].specialKeys["<Esc>"],
         sites: [...siteRules, ...getDisabledSites()],
         engines,
         urlbarKeys,
         vimMap,
         options: {
+            caseSensitive,
             digitForRepeat,
             hintCharacters,
+            modeAfterYank,
             nextPage: nextLinkRegex && nextLinkRegex.source,
             previousPage: prevLinkRegex && prevLinkRegex.source,
             scrollStepSize,
+            smartCase,
             smoothScroll,
         },
     };
@@ -13120,7 +13137,26 @@ function getNativeConfig() {
  * Mappings for some sites only are passed on as rules, on every page. If one applies here,
  * the mappings of this page are not those of the others.
  */
+function noteDomain(domain) {
+    isSiteSpecific = isSiteSpecific
+        || (!!domain && (domain.test(document.location.href) || domain.test(window.origin)));
+}
+
 function watchSiteMappings(api) {
+    // Those of visual mode only apply where the add-on does.
+    const { vmap, vunmap, vmapkey } = api;
+    api.vmap = (keys, source, domain, annotation) => {
+        noteDomain(domain);
+        vmap(keys, source, domain, annotation);
+    };
+    api.vunmap = (keys, domain) => {
+        noteDomain(domain);
+        vunmap(keys, domain);
+    };
+    api.vmapkey = (keys, annotation, code, options) => {
+        noteDomain(options && options.domain);
+        vmapkey(keys, annotation, code, options);
+    };
     const lookUp = (keys) => {
         const node = normal.mappings.find(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke(keys));
         return node && node.meta ? describe(node.meta.code) : null;
@@ -13131,8 +13167,7 @@ function watchSiteMappings(api) {
             const { domain, ...rule } = getRule(...args);
             if (domain) {
                 siteRules.push({ pattern: domain.source, flags: domain.flags, ...rule });
-                isSiteSpecific = isSiteSpecific
-                    || domain.test(document.location.href) || domain.test(window.origin);
+                noteDomain(domain);
             }
             return original(...args);
         };
@@ -13238,13 +13273,8 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
     const { api } = detail;
     normal = detail.normal;
     preferBrowserCommands(api);
-    defaultCodes = getCodesByKeys();
-    defaultKeysByCode = new Map();
-    for (const [keys, code] of defaultCodes) {
-        if (!defaultKeysByCode.has(code)) {
-            defaultKeysByCode.set(code, keys);
-        }
-    }
+    normalDefaults = getDefaults(normal);
+    visualDefaults = getDefaults(visual);
     watchSiteMappings(api);
     watchOmnibarSettings(api);
     api.nativeCommand = nativeCommand;
@@ -13277,7 +13307,7 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
     usePdfViewer: () => {},
     readText: () => {},
     plugin: (modules) => {
-        front = modules.front;
+        ({ front, visual } = modules);
         useURLBar(front);
     },
 });
