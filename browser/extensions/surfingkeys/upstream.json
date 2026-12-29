@@ -1,0 +1,16 @@
+{
+  "url": "https://github.com/brookhong/Surfingkeys",
+  "commit": "58ed048078742ddac22331dc075c70907b461564",
+  "version": "1.19.5",
+  "license": "MIT",
+  "bundled": {
+    "@msgpack/msgpack": "3.1.3",
+    "ace-builds": "1.45.2",
+    "aws4fetch": "1.0.20",
+    "dompurify": "3.5.2",
+    "js-base64": "3.9.11",
+    "lodash": "4.18.1",
+    "marked": "18.4.4",
+    "pdfjs-dist": "4.8.69"
+  }
+}
