@@ -2,11 +2,38 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-// Where the labels of hints go.
+// Where the labels of hints go, and the colors of areas that can be scrolled.
 
 const GAP = 1;
 const CELL_SIZE = 64;
 const MAX_TRIES = 16;
+
+const FIRST_HUE = 259;
+const GOLDEN_ANGLE = 137.508;
+
+export const AREA_BORDER = 4;
+
+// The colors tell the areas apart, so forced colors must not replace them.
+export const AREA_STYLE = `
+  position: fixed;
+  box-sizing: border-box;
+  border: ${AREA_BORDER}px solid var(--area-color);
+  background: color-mix(in srgb, var(--area-color) 10%, transparent);
+  pointer-events: none;
+  forced-color-adjust: none;
+`;
+
+/**
+ * Neighboring indexes get hues that are far apart, however many there are. All
+ * are dark enough for white text.
+ *
+ * @param {number} index
+ * @returns {string}
+ */
+export function getAreaColor(index) {
+  let hue = (FIRST_HUE + index * GOLDEN_ANGLE) % 360;
+  return `oklch(0.5 0.17 ${hue.toFixed(1)})`;
+}
 
 /** @typedef {{left: number, top: number, right: number, bottom: number}} Box */
 

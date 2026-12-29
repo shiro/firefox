@@ -219,7 +219,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
         );
         return this.#hints.collect(data.filter, this.#getTargets(data.filter));
       case "ShowHints":
-        this.#hints?.show(data.labels);
+        this.#hints?.show(data.labels, data.first);
         break;
       case "FilterHints":
         this.#hints?.filter(data.prefix);
@@ -493,7 +493,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
     switch (target && action) {
       case "scrollArea":
         this.contentWindow.focus();
-        this.scroller.choose(target);
+        this.scroller.choose(target, hints.getColorIndex(index));
         break;
       case "caret":
       case "select":
