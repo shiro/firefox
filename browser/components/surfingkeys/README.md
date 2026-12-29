@@ -28,7 +28,7 @@ bookmarks and their folders (`;b`, `ab`), closed tabs, open tabs, search aliases
 commands (`:`), marks (`om`), the pages of a tab (`H`), closing or gathering tabs
 (`;x`, `;gt`), moving a tab to a window (`W`) and `Front.openOmnibar` with a text or
 with links of the user's own. Set `browser.surfingkeys.urlbar` to false to have the
-omnibar back. It is still used for word translation, containers, the chat with a
+omnibar back. It is still used for word translation, the chat with a
 language model and lists with an `onEnter` function of the user's own.
 
 `?` on a page without the add-on opens `native-pages/help.html`, which lists every
@@ -118,6 +118,10 @@ in `browser.surfingkeys.engines`, and an engine goes away again with its alias u
 the user has changed it since or made it the default. Nothing else about the user's
 engines changes.
 
+`sg` and the like search for the selected text, or for what is in the clipboard if
+nothing is selected. `sog` adds the site and `sG` opens the URL bar with the text. The
+document sends the text along with the command, at most 2000 characters of it.
+
 In the URL bar, an alias of the user's and a space select its engine. After a key of
 Surfingkeys has opened the bar, this includes the default aliases, as in the omnibar.
 A keyword that is set in Firefox comes first. The address for suggestions is passed
@@ -154,7 +158,7 @@ settings.scrollStepSize = 120;
 The settings are code, so they only ever run in the add-on's content scripts. After
 they have run, the content script describes the result as plain data: which default
 key each changed key now stands for, rules for single sites, the keys for Escape,
-six options, search aliases and the keys of `api.cmap`, which work in the results of
+the options, search aliases and the keys of `api.cmap`, which work in the results of
 the URL bar. A key that the user has given code of their own is dropped from
 the native layer, since that code can't run there. The parent process checks the
 data with `sanitizeConfig`, shares it with all processes and keeps it in
@@ -164,14 +168,6 @@ about: pages after the next load of a web page.
 `api.nativeCommand(name)` returns a function for `api.mapkey` that runs a command
 from `SurfingkeysKeys.sys.mjs`, through `surfingkeysRun`, or through the experiment
 API if the browser refuses that.
-
-## Search aliases
-
-A search alias opens the engine of the browser with the same name or site. If there is
-none, `SurfingkeysUrlbar.sys.mjs` asks the first time the key is used, and then adds
-one to the user's own engines. Engines are matched by their host alone. It can be
-removed again in the settings for search. Functions that parse search suggestions only
-work in the omnibar.
 
 ## Marks and sessions
 
@@ -197,7 +193,7 @@ It runs without the user's settings code, and web pages can't see it.
 - Events from page scripts are ignored through `isTrusted`.
 - Hint labels are anonymous content, which pages can't observe.
 - A command from a content process that needs a text, such as the name of a mark, gets
-  one key from it at most.
+  one key from it at most, or 2000 characters to search for or to translate.
 - A search alias can't add a search engine without the user's consent.
 - Only the add-on's own pages can choose the settings file, and
   `readConfigFile` reads no other file, whatever a content process asks for.

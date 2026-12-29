@@ -17,6 +17,10 @@ import { PlacesUtils } from "resource://gre/modules/PlacesUtils.sys.mjs";
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  ContextualIdentityService:
+    "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
+  HintSession:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysParent.sys.mjs",
   SessionStore:
     "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   Tabbrowser: "moz-src:///browser/components/tabbrowser/Tabbrowser.sys.mjs",
@@ -162,6 +166,24 @@ export const LISTS = {
     },
   },
 
+  containers: {
+    restrict: "ACTION",
+    getItems(win) {
+      return lazy.ContextualIdentityService.getPublicIdentities().map(
+        ({ userContextId }) => ({
+          title:
+            lazy.ContextualIdentityService.getUserContextLabel(userContextId),
+          pick: () =>
+            lazy.HintSession.start(win.gBrowser.selectedBrowser, {
+              action: "container",
+              filter: "links",
+              userContextId,
+            }),
+        })
+      );
+    },
+  },
+
   commands: {
     restrict: "ACTION",
     getItems(win) {
@@ -175,6 +197,7 @@ export const LISTS = {
           pick: () => Surfingkeys.run(win, name),
         }));
       for (let [name, title] of [
+        ["clearHistory", "Forget the past searches (find) or commands (cmd)"],
         ["createSession", "Save all tabs as a session"],
         ["deleteSession", "Delete a saved session"],
       ]) {

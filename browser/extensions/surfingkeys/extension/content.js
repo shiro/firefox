@@ -13186,13 +13186,21 @@ function watchOmnibarSettings(api) {
         removeSearchAlias(alias, ...rest);
         delete engines[alias];
     };
-    api.addSearchAlias = (alias, prompt, url, leader, suggestUrl, ...rest) => {
-        addSearchAlias(alias, prompt, url, leader, suggestUrl, ...rest);
+    api.addSearchAlias = (alias, prompt, url, leader = "s", suggestUrl, parse, onSite = "o", ...rest) => {
+        addSearchAlias(alias, prompt, url, leader, suggestUrl, parse, onSite, ...rest);
         engines[alias] = { name: prompt, url, suggestUrl };
-        // The mapping that the original function has just added for the alias.
-        const node = normal.mappings.find(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke("o" + alias));
-        if (node && node.meta) {
-            nativeCommands.set("searchWithInNewTab:" + alias, node.meta.code);
+        // The mappings that the original function has just added for the alias.
+        for (const [keys, name] of [
+            ["o" + alias, "searchWithInNewTab"],
+            [leader + alias, "searchText"],
+            [leader + onSite + alias, "searchTextOnSite"],
+            [leader + alias.toUpperCase(), "editSearchText"],
+        ]) {
+            const node = normal.mappings.find(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke(keys));
+            const command = name + ":" + alias;
+            if (node && node.meta && ![...nativeCommands.values()].includes(node.meta.code)) {
+                nativeCommands.set(command, node.meta.code);
+            }
         }
     };
     api.cmap = (keys, source, domain, annotation) => {
@@ -13272,9 +13280,25 @@ function useURLBar(front) {
     };
 }
 
+/*
+ * Surfingkeys has these only for Chrome.
+ */
+const BROWSER_KEYS = [
+    ["ga", "#12List the about: pages", "openAboutPages"],
+    ["gb", "#12Open the bookmarks", "openBookmarks"],
+    ["gd", "#12Open the downloads", "openDownloads"],
+    ["ge", "#12Open the add-ons", "openAddons"],
+    ["gh", "#12Open the history", "openHistory"],
+    ["gn", "#12Open the network page", "openNetworking"],
+    ["yd", "#7Copy current downloading URL", "copyDownloads"],
+];
+
 document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("defaultSettingsLoaded"), ({ detail }) => {
     const { api } = detail;
     normal = detail.normal;
+    for (const [keys, annotation, name] of BROWSER_KEYS) {
+        api.mapkey(keys, annotation, nativeCommand(name));
+    }
     preferBrowserCommands(api);
     normalDefaults = getDefaults(normal);
     visualDefaults = getDefaults(visual);

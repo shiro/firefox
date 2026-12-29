@@ -146,6 +146,57 @@ add_task(async function test_typed_alias() {
   });
 });
 
+add_task(async function test_selected_text() {
+  Surfingkeys.setConfig({
+    remaps: {
+      sa: ":searchText:a",
+      soa: ":searchTextOnSite:a",
+      sA: ":editSearchText:a",
+    },
+    engines: ENGINES,
+  });
+  await withFocusedTab(`${TEST_ROOT}file_keys.html`, async browser => {
+    let tab = gBrowser.selectedTab;
+    let checkResults = async (keys, query) => {
+      let opened = BrowserTestUtils.waitForNewTab(gBrowser, null, true);
+      type(keys);
+      let results = await opened;
+      is(
+        results.linkedBrowser.currentURI.spec,
+        `${ROOT}?tab=a&q=${query}`,
+        `${keys} searches for the text`
+      );
+      await BrowserTestUtils.switchTab(gBrowser, tab);
+      BrowserTestUtils.removeTab(results);
+      browser.focus();
+    };
+    await SimpleTest.promiseClipboardChange("copied", () =>
+      SpecialPowers.clipboardCopyString("copied")
+    );
+    await checkResults("sa", "copied");
+    await SpecialPowers.spawn(browser, [], () => {
+      content.document.body.prepend("chosen words");
+      let node = content.document.body.firstChild;
+      content.getSelection().setBaseAndExtent(node, 0, node, node.length);
+    });
+    await checkResults("sa", "chosen+words");
+    await checkResults("soa", "site%3Aexample.com+chosen+words");
+    type("sA");
+    await waitForEngine("First");
+    await TestUtils.waitForCondition(() => gURLBar.value == "chosen words");
+    ok(true, "sA opens the URL bar with the text");
+    closeTabsAfter(tab);
+
+    let { open } = SelectTranslationsPanel;
+    let { promise, resolve } = Promise.withResolvers();
+    SelectTranslationsPanel.open = async (...args) => resolve(args[3]);
+    browser.focus();
+    type(";t");
+    is(await promise, "chosen words", ";t gives the text to the translation");
+    SelectTranslationsPanel.open = open;
+  });
+});
+
 add_task(async function test_changes() {
   let added = { d: { name: "Fourth", url: `${ROOT}?tab=d&q=` } };
   Surfingkeys.setConfig({

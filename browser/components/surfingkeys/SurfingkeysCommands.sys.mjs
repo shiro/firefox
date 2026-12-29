@@ -8,6 +8,7 @@ import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingke
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  Downloads: "resource://gre/modules/Downloads.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -246,6 +247,38 @@ export const COMMANDS = {
   jumpToMark: (win, _count, mark) => jumpToMark(win, mark, false),
   jumpToMarkInNewTab: (win, _count, mark) => jumpToMark(win, mark, true),
   openSession: win => openURLBar(win, { list: "sessions" }),
+  async copyDownloads(win) {
+    let list = await lazy.Downloads.getList(lazy.Downloads.ALL);
+    let running = (await list.getAll()).filter(
+      ({ stopped, source }) => !stopped && source?.url
+    );
+    if (running.length) {
+      copyText(win, running.map(({ source }) => source.url).join("\n"));
+    }
+  },
+  openLinkInContainer: win => openURLBar(win, { list: "containers" }),
+  translateText(win, _count, text) {
+    let { SelectTranslationsPanel } = win;
+    if (!text) {
+      return;
+    }
+    let rect = win.gBrowser.selectedBrowser.getBoundingClientRect();
+    SelectTranslationsPanel.open(
+      new win.Event("command"),
+      win.mozInnerScreenX + rect.left + rect.width / 3,
+      win.mozInnerScreenY + rect.top,
+      text,
+      true,
+      SelectTranslationsPanel.getLangPairPromise(text)
+    ).catch(console.error);
+  },
+  openAboutPages: win => openPage(win, "about:about"),
+  openAddons: win => openPage(win, "about:addons"),
+  openBookmarks: win =>
+    win.PlacesCommandHook.showPlacesOrganizer("AllBookmarks"),
+  openDownloads: win => openPage(win, "about:downloads"),
+  openHistory: win => win.PlacesCommandHook.showPlacesOrganizer("History"),
+  openNetworking: win => openPage(win, "about:networking"),
   showHelp: win => openAddonPage(win, "native-pages/help.html"),
   quit: win => win.goQuitApplication(),
 };
@@ -283,6 +316,9 @@ export const DESCRIPTIONS = {
   hintTextFields: "Go to a text field",
   hintCopyLink: "Copy the address of a link",
   hintHover: "Move the mouse over an element",
+  copyLinks: "Copy the addresses of several links",
+  copyColumn: "Copy a column of a table",
+  openLinkInContainer: "Open a link in a container",
   previousTab: "Previous tab",
   nextTab: "Next tab",
   firstTab: "First tab",
@@ -357,13 +393,25 @@ export const DESCRIPTIONS = {
   visualModeAndSelect: "Visual mode with a text selected",
   restoreVisual: "Visual mode where it was left",
   copyText: "Copy a text",
+  copyTexts: "Copy several texts",
   viewSource: "View the source",
   screenshot: "Take a screenshot",
   openCommands: "Search commands",
   openSettings: "Edit the settings of Surfingkeys",
   showHelp: "Show the keys",
+  repeat: "Repeat the last command",
+  copyDownloads: "Copy the addresses of running downloads",
+  translateText: "Translate the selected text with Firefox",
+  openAboutPages: "List the about: pages",
+  openAddons: "Open the add-ons",
+  openBookmarks: "Open the bookmarks",
+  openDownloads: "Open the downloads",
+  openHistory: "Open the history",
+  openNetworking: "Open the network page",
   quit: "Quit",
 };
+
+const openPage = (win, url) => win.switchToTabHavingURI(url, true);
 
 // Without a wrap-around for counts above one, as _nextTab does in Surfingkeys.
 function stepTab(win, step) {
