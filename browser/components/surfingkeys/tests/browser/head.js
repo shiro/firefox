@@ -96,10 +96,18 @@ async function waitForScrollTop(browser, check, message) {
 
 // Resolves once the add-on's content script handles the keys of a page.
 async function waitForClaim(browser) {
-  await SpecialPowers.spawn(browser, [], () => {
-    let actor = content.windowGlobalChild.getActor("Surfingkeys");
-    return ContentTaskUtils.waitForCondition(() => actor.isClaimed);
-  });
+  await TestUtils.waitForCondition(async () => {
+    try {
+      return await SpecialPowers.spawn(
+        browser,
+        [],
+        () => content.windowGlobalChild.getActor("Surfingkeys").isClaimed
+      );
+    } catch {
+      // The page of a new tab has just replaced the blank one.
+      return false;
+    }
+  }, "The add-on has the keys");
 }
 
 // Labels are given out from top to bottom.

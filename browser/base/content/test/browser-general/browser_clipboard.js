@@ -7,6 +7,13 @@ var testPage =
   "  <div id='main' contenteditable='true'>Test <b>Bold</b> After Text</div>" +
   "</body>";
 
+add_setup(async () => {
+  const { SurfingkeysTestUtils } = ChromeUtils.importESModule(
+    "resource://testing-common/SurfingkeysTestUtils.sys.mjs"
+  );
+  await SurfingkeysTestUtils.letPagesFocusFields(registerCleanupFunction);
+});
+
 add_task(async function () {
   let tab = BrowserTestUtils.addTab(gBrowser);
   let browser = gBrowser.getBrowserForTab(tab);
