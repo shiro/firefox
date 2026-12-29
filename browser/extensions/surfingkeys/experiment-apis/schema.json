@@ -1,0 +1,54 @@
+[
+  {
+    "namespace": "surfingkeysNative",
+    "description": "Connects Surfingkeys to the key handling in browser/components/surfingkeys.",
+    "functions": [
+      {
+        "name": "setConfig",
+        "type": "function",
+        "description": "Sets what the user's settings change about the keys of the built-in commands. The browser checks the contents, see sanitizeConfig in SurfingkeysKeys.sys.mjs.",
+        "async": true,
+        "parameters": [{ "name": "config", "type": "any" }]
+      },
+      {
+        "name": "runCommand",
+        "type": "function",
+        "description": "Runs a built-in command if the tab is selected.",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          { "name": "command", "type": "string" },
+          { "name": "count", "type": "integer" }
+        ]
+      },
+      {
+        "name": "getConfigFile",
+        "type": "function",
+        "description": "Returns the URL of the settings file from browser.surfingkeys.configFile, or an empty string.",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "setConfigFile",
+        "type": "function",
+        "description": "Remembers a local file to load the settings from and returns its URL. Any other location is returned as is, and no file is used then.",
+        "async": true,
+        "parameters": [{ "name": "location", "type": "string" }]
+      },
+      {
+        "name": "readConfigFile",
+        "type": "function",
+        "description": "Returns the text of the settings file. Fails for any other file.",
+        "async": true,
+        "parameters": [{ "name": "url", "type": "string" }]
+      },
+      {
+        "name": "getDefaultSearch",
+        "type": "function",
+        "description": "Returns the name and URL template of the default search engine, or null.",
+        "async": true,
+        "parameters": [{ "name": "isPrivate", "type": "boolean" }]
+      }
+    ]
+  }
+]

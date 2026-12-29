@@ -1,0 +1,24 @@
+[DEFAULT]
+support-files = [
+  "file_hints.html",
+  "file_synthetic.html",
+  "head.js",
+]
+
+["browser_surfingkeys_addon.js"]
+
+["browser_surfingkeys_config.js"]
+
+["browser_surfingkeys_disabled.js"]
+
+["browser_surfingkeys_editable.js"]
+
+["browser_surfingkeys_hints.js"]
+
+["browser_surfingkeys_keymap.js"]
+
+["browser_surfingkeys_scroll.js"]
+
+["browser_surfingkeys_synthetic.js"]
+
+["browser_surfingkeys_tabs.js"]
