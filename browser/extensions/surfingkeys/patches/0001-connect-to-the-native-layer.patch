@@ -146,10 +146,10 @@ index 4428c6a..78e774a 100644
  
      dispatchSKEvent('defaultSettingsLoaded', {normal, api});
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..1dd7134 100644
+index 509c280..bc3af6f 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,327 @@
+@@ -1,3 +1,331 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -349,10 +349,14 @@ index 509c280..1dd7134 100644
 +}
 +
 +function watchOmnibarSettings(api) {
-+    const { aceVimMap, addSearchAlias, cmap } = api;
-+    api.addSearchAlias = (alias, prompt, url, ...rest) => {
-+        addSearchAlias(alias, prompt, url, ...rest);
-+        engines[alias] = { name: prompt, url };
++    const { aceVimMap, addSearchAlias, cmap, removeSearchAlias } = api;
++    api.removeSearchAlias = (alias, ...rest) => {
++        removeSearchAlias(alias, ...rest);
++        delete engines[alias];
++    };
++    api.addSearchAlias = (alias, prompt, url, leader, suggestUrl, ...rest) => {
++        addSearchAlias(alias, prompt, url, leader, suggestUrl, ...rest);
++        engines[alias] = { name: prompt, url, suggestUrl };
 +        // The mapping that the original function has just added for the alias.
 +        const node = normal.mappings.find(KeyboardUtils.encodeKeystroke("o" + alias));
 +        if (node && node.meta) {
