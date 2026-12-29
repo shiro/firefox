@@ -16,6 +16,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const MAX_HISTORY = 50;
+const REFOCUS_MS = 300;
 
 const PROMPT_STYLE = `
   align-self: end;
@@ -48,15 +49,18 @@ class Prompt {
   // How much was typed before the prompt had the focus.
   #early = 0;
   #history = [];
+  #id;
   #index = -1;
   #input;
   #node;
+  #openTime = Date.now();
   #status;
   #typed = "";
 
-  constructor(win, browser, context) {
+  constructor(win, browser, context, id) {
     this.#browser = browser;
     this.#context = context;
+    this.#id = id;
     let { document } = win;
     this.#node = document.createElement("div");
     this.#node.className = "surfingkeys-find";
@@ -84,10 +88,7 @@ class Prompt {
         this.#search();
         break;
       case "blur":
-        // The window can lose the focus without the prompt doing so.
-        if (this.#input.documentGlobal.document.activeElement != this.#input) {
-          this.#cancel();
-        }
+        this.#onBlur();
         break;
       case "keydown":
         if (!event.isComposing) {
@@ -95,6 +96,25 @@ class Prompt {
         }
         break;
     }
+  }
+
+  #onBlur() {
+    let win = this.#input.documentGlobal;
+    let { activeElement } = win.document;
+    // The window can lose the focus without the prompt doing so.
+    if (activeElement == this.#input) {
+      return;
+    }
+    // If the page had just got the focus, its process can ask for it again.
+    if (
+      activeElement == this.#browser &&
+      win.gBrowser.selectedBrowser == this.#browser &&
+      Date.now() - this.#openTime < REFOCUS_MS
+    ) {
+      this.#input.focus();
+      return;
+    }
+    this.#cancel();
   }
 
   #onKeyDown(event) {
@@ -160,12 +180,16 @@ class Prompt {
     this.#close();
     this.#browser.focus();
     addToHistory(this.#browser.documentGlobal, query);
-    send(this.#context, "Find", { query, isDone: true });
+    send(this.#context, "Find", {
+      query,
+      isDone: true,
+      prompt: this.#id,
+    });
   }
 
   #cancel() {
     this.#close();
-    send(this.#context, "ClearFind");
+    send(this.#context, "ClearFind", { prompt: this.#id });
   }
 
   #close() {
@@ -221,11 +245,12 @@ function getContext({ gBrowser }) {
 export const SurfingkeysFind = {
   /**
    * @param {Window} win
+   * @param {number} [id] What the document calls the prompt.
    */
-  open(win) {
+  open(win, id) {
     let context = getContext(win);
     let browser = win.gBrowser.selectedBrowser;
-    gPrompts.set(browser, new Prompt(win, browser, context));
+    gPrompts.set(browser, new Prompt(win, browser, context, id));
   },
 
   /**

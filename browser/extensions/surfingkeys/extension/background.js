@@ -1453,7 +1453,7 @@ function start(browser) {
     function sendTabMessage(tabId, frameId, message) {
         const opts = (frameId === -1) ? undefined : {frameId: frameId};
         // use catch to suppress Uncaught (in promise) Error on sending message to unsupported tabs like chrome://
-        const p = globalThis.browser.tabs.sendMessage(tabId, message, opts);
+        const p = (globalThis.browser || chrome).tabs.sendMessage(tabId, message, opts);
         if (p) {
             p.catch((e) => {});
         }
