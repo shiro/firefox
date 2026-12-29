@@ -123,3 +123,19 @@ add_task(async function test_untrusted_messages() {
     is(gBrowser.tabs.length, count, "A document can't ask for this by itself");
   });
 });
+
+add_task(async function test_escape_used_by_the_page() {
+  await withFocusedTab("about:logins", async browser => {
+    const isTyping = () =>
+      SpecialPowers.spawn(
+        browser,
+        [],
+        () => content.document.activeElement.localName == "login-list"
+      );
+    await TestUtils.waitForCondition(isTyping, "The filter has the focus");
+    await BrowserTestUtils.synthesizeKey("KEY_Escape", {}, browser);
+    ok(await isTyping(), "The first Escape is for the page");
+    await BrowserTestUtils.synthesizeKey("KEY_Escape", {}, browser);
+    ok(!(await isTyping()), "The second one leaves the field");
+  });
+});
