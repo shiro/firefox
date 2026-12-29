@@ -53,6 +53,7 @@ support-files = ["file_find.html", "file_find.pdf"]
 ["browser_surfingkeys_keymap.js"]
 
 ["browser_surfingkeys_labels.js"]
+support-files = ["file_areas.html"]
 
 ["browser_surfingkeys_lists.js"]
 

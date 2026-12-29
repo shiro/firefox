@@ -112,7 +112,7 @@ export class WindowHints {
   }
 
   /**
-   * @param {() => {groups: object[], activate: (target: Element) => any}} find
+   * @param {() => {groups: object[], activate: (target: Element, index: number) => any}} find
    *   Each group has a window, maybe a panel in it, and a filter or the
    *   targets, see SurfingkeysHints.
    */
@@ -143,13 +143,15 @@ export class WindowHints {
         Array.from({ length: counts[index] }, (_, i) => hints.getTarget(i))
       );
       if (this.#targets.length < 2) {
-        this.#finish(this.#targets[0]);
+        this.#finish(0);
         return;
       }
       this.#labels = generateLabels(this.#targets.length);
       let first = 0;
       this.#frames.forEach(({ hints }, index) => {
-        hints.show(this.#labels.slice(first, (first += counts[index])));
+        let end = first + counts[index];
+        hints.show(this.#labels.slice(first, end), first);
+        first = end;
       });
       this.#isReady = true;
       this.#queue.splice(0).forEach(key => this.press(key));
@@ -174,7 +176,7 @@ export class WindowHints {
     }
     let index = this.#labels.indexOf(this.#prefix);
     if (index != -1) {
-      this.#finish(this.#targets[index]);
+      this.#finish(index);
     } else if (this.#labels.some(label => label.startsWith(this.#prefix))) {
       this.#frames.forEach(({ hints }) => hints.filter(this.#prefix));
     } else {
@@ -183,10 +185,11 @@ export class WindowHints {
   }
 
   // The labels go first, so that they don't see the click.
-  #finish(target) {
+  #finish(index) {
+    let target = this.#targets[index];
     this.end();
     if (target?.isConnected) {
-      this.#activate(target);
+      this.#activate(target, index);
     }
   }
 
@@ -309,7 +312,7 @@ export class BrowserHints extends WindowHints {
   /**
    * Labels what can be scrolled.
    *
-   * @param {(area: Element) => void} choose
+   * @param {(area: Element, colorIndex: number) => void} choose
    */
   startScrollAreas(choose) {
     return this.show(() => ({

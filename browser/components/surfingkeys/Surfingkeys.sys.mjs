@@ -291,18 +291,20 @@ class WindowKeys {
     }
     this.#hints = new lazy.BrowserHints(this.#win);
     if (isScrolling) {
-      this.#hints.startScrollAreas(area => this.#chooseArea(area));
+      this.#hints.startScrollAreas((area, colorIndex) =>
+        this.#chooseArea(area, colorIndex)
+      );
     } else {
       this.#hints.start();
     }
   }
 
-  #chooseArea(area) {
+  #chooseArea(area, colorIndex) {
     this.endScroll();
     this.#scroller = new lazy.SurfingkeysScroller(area.documentGlobal, {
       isBrowser: true,
     });
-    this.#scroller.choose(area);
+    this.#scroller.choose(area, colorIndex);
     this.#onScrollChange();
   }
 

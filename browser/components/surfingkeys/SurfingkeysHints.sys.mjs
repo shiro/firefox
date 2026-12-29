@@ -4,7 +4,10 @@
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import {
+  AREA_BORDER,
+  AREA_STYLE,
   clamp,
+  getAreaColor,
   intersect,
   placeLabels,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysLabels.sys.mjs";
@@ -105,7 +108,7 @@ const LISTENER_OPTIONS = { capture: true, mozSystemGroup: true };
 
 const STYLE = `
   :host { all: initial; }
-  div {
+  .label {
     position: fixed;
     box-sizing: border-box;
     padding: 0 2px;
@@ -118,8 +121,18 @@ const STYLE = `
     text-transform: uppercase;
     white-space: nowrap;
   }
+  .label.for-area {
+    padding: 2px 8px;
+    border-color: #fff;
+    background: var(--area-color);
+    color: #fff;
+    font-size: 18px;
+    forced-color-adjust: none;
+  }
+  .area { ${AREA_STYLE} }
   div[hidden] { display: none; }
   span { opacity: 0.3; }
+  .for-area > span { opacity: 0.6; }
 `;
 
 /**
@@ -339,7 +352,9 @@ export function copy(window, text) {
 export class SurfingkeysHints {
   #content = null;
   #copied = [];
+  #first = 0;
   #isClicking = false;
+  #isForAreas = false;
   #labels = [];
   #onDismiss;
   #panel;
@@ -379,6 +394,7 @@ export class SurfingkeysHints {
    * @returns {Promise<number>}
    */
   async collect(filter, targets) {
+    this.#isForAreas = filter == "scrollAreas";
     targets ??= this.#findClickable(filter);
     targets.sort((a, b) => {
       let [first, second] = [getRect(a), getRect(b)];
@@ -548,8 +564,12 @@ export class SurfingkeysHints {
    * is below all panels, so theirs are inside of them.
    *
    * @param {string[]} labels
+   * @param {number} [first]
+   *   The number of labels in other documents before these, so that areas of
+   *   different documents get different colors too.
    */
-  show(labels) {
+  show(labels, first = 0) {
+    this.#first = first;
     if (!this.#targets.length) {
       return;
     }
@@ -572,11 +592,27 @@ export class SurfingkeysHints {
     root.adoptedStyleSheets.push(sheet);
     this.#labels = this.#targets.map((target, index) => {
       let node = document.createElement("div");
-      let label = { node, target, text: labels[index] };
-      node.textContent = label.text;
-      root.append(node);
-      return label;
+      node.className = "label";
+      node.textContent = labels[index];
+      let frame = null;
+      if (this.#isForAreas) {
+        frame = document.createElement("div");
+        frame.className = "area";
+        node.classList.add("for-area");
+        for (let element of [frame, node]) {
+          element.style.setProperty(
+            "--area-color",
+            getAreaColor(this.getColorIndex(index))
+          );
+        }
+      }
+      return { node, frame, target, text: labels[index] };
     });
+    // The labels are above all frames.
+    root.append(
+      ...this.#labels.map(({ frame }) => frame).filter(Boolean),
+      ...this.#labels.map(({ node }) => node)
+    );
     for (let label of this.#labels) {
       let { width, height } = label.node.getBoundingClientRect();
       Object.assign(label, { width, height });
@@ -599,17 +635,60 @@ export class SurfingkeysHints {
     }
   }
 
+  // The part of an area that is not scrolled out of the areas around it.
+  #getVisibleBox(area, bounds) {
+    let { document } = this.#window;
+    if (area == document.scrollingElement) {
+      return bounds;
+    }
+    let box = intersect(area.getBoundingClientRect(), bounds);
+    let { position } = this.#window.getComputedStyle(area);
+    for (
+      let node = area.flattenedTreeParentNode;
+      node && node != this.#panel && position != "fixed";
+      node = node.flattenedTreeParentNode
+    ) {
+      if (
+        !Element.isInstance(node) ||
+        node == document.documentElement ||
+        node == document.body
+      ) {
+        continue;
+      }
+      let style = this.#window.getComputedStyle(node);
+      if (position == "absolute" && style.position == "static") {
+        continue;
+      }
+      ({ position } = style);
+      if (style.overflowX != "visible" && style.display != "contents") {
+        box = intersect(box, node.getBoundingClientRect());
+      }
+    }
+    return box;
+  }
+
+  // A label is at the start of its element, or in the center of its area.
   #getWantedPlace({ target, width, height }, bounds) {
-    let box = getRect(target);
-    let left = clamp(box.left, bounds.left, bounds.right - width);
-    let top = clamp(box.top, bounds.top, bounds.bottom - height);
-    let near = {
-      left: left - MAX_SHIFT,
-      top: top - MAX_SHIFT,
-      right: left + width + MAX_SHIFT,
-      bottom: top + height + MAX_SHIFT,
+    if (!this.#isForAreas) {
+      let box = getRect(target);
+      let left = clamp(box.left, bounds.left, bounds.right - width);
+      let top = clamp(box.top, bounds.top, bounds.bottom - height);
+      let near = {
+        left: left - MAX_SHIFT,
+        top: top - MAX_SHIFT,
+        right: left + width + MAX_SHIFT,
+        bottom: top + height + MAX_SHIFT,
+      };
+      return { box, left, top, limits: intersect(near, bounds) };
+    }
+    let box = this.#getVisibleBox(target, bounds);
+    let fits = box.right - box.left >= width && box.bottom - box.top >= height;
+    return {
+      box,
+      left: (box.left + box.right - width) / 2,
+      top: (box.top + box.bottom - height) / 2,
+      limits: fits ? box : bounds,
     };
-    return { box, left, top, limits: intersect(near, bounds) };
   }
 
   #place() {
@@ -625,21 +704,50 @@ export class SurfingkeysHints {
       let isVisible = left < right && top < bottom;
       (isVisible ? shown : hidden).push({ ...label, ...place });
     }
+    if (this.#isForAreas) {
+      this.#placeFrames(shown, origin);
+      // A label has less space to move to in a small area.
+      let getSize = ({ box }) =>
+        (box.right - box.left) * (box.bottom - box.top);
+      shown.sort((a, b) => getSize(a) - getSize(b));
+    }
     let places = placeLabels(shown);
-    shown.forEach(({ node }, index) => {
+    shown.forEach(({ node, frame }, index) => {
       node.style.display = "";
+      frame?.style.removeProperty("display");
       node.style.left = `${places[index].left - origin.left}px`;
       node.style.top = `${places[index].top - origin.top}px`;
     });
-    for (let { node } of hidden) {
+    for (let { node, frame } of hidden) {
       node.style.display = "none";
+      frame?.style.setProperty("display", "none");
+    }
+  }
+
+  // Of areas with the same box, the later ones are drawn inside the others.
+  #placeFrames(labels, origin) {
+    let counts = new Map();
+    for (let { frame, box } of labels) {
+      let key = [box.left, box.top, box.right, box.bottom]
+        .map(Math.round)
+        .join();
+      let count = counts.get(key) ?? 0;
+      counts.set(key, count + 1);
+      let inset = count * AREA_BORDER;
+      frame.style.left = `${box.left - origin.left + inset}px`;
+      frame.style.top = `${box.top - origin.top + inset}px`;
+      frame.style.width = `${Math.max(0, box.right - box.left - 2 * inset)}px`;
+      frame.style.height = `${Math.max(0, box.bottom - box.top - 2 * inset)}px`;
     }
   }
 
   filter(prefix) {
     let { document } = this.#window;
-    for (let { node, text } of this.#labels) {
+    for (let { node, frame, text } of this.#labels) {
       node.hidden = !text.startsWith(prefix);
+      if (frame) {
+        frame.hidden = node.hidden;
+      }
       let typed = document.createElement("span");
       typed.textContent = prefix;
       node.replaceChildren(typed, text.slice(prefix.length));
@@ -648,6 +756,14 @@ export class SurfingkeysHints {
 
   getTarget(index) {
     return this.#targets[index];
+  }
+
+  /**
+   * @param {number} index
+   * @returns {number} See getAreaColor.
+   */
+  getColorIndex(index) {
+    return this.#first + index;
   }
 
   // Several of one session are copied together.

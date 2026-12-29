@@ -6,6 +6,10 @@ import {
   SCROLL_COMMANDS,
   clampCount,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
+import {
+  AREA_STYLE,
+  getAreaColor,
+} from "moz-src:///browser/components/surfingkeys/SurfingkeysLabels.sys.mjs";
 
 const lazy = {};
 
@@ -17,13 +21,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
 const PANEL_HOST_STYLE =
   "position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;";
 const HIGHLIGHT_MS = 400;
-const HIGHLIGHT_STYLE = `
-  position: fixed;
-  box-sizing: border-box;
-  border: 4px solid #0060df;
-  background: rgb(0 96 223 / 0.1);
-  pointer-events: none;
-`;
 // Where the browser does the smooth scrolling, longer than any takes.
 const SMOOTH_SCROLL_MS = 1000;
 
@@ -287,8 +284,9 @@ export class SurfingkeysScroller {
    * Makes an area the one that all commands scroll.
    *
    * @param {Element} area
+   * @param {number} [colorIndex] See getAreaColor.
    */
-  choose(area) {
+  choose(area, colorIndex) {
     this.#chosen = {
       area: new WeakRef(area),
       place: this.#getFocusPlace(),
@@ -296,13 +294,14 @@ export class SurfingkeysScroller {
     if (area != this.#window.document.scrollingElement) {
       area.scrollIntoView({ block: "nearest", behavior: "instant" });
     }
-    this.highlight(area);
+    this.highlight(area, colorIndex);
   }
 
   chooseNext() {
     let areas = this.getAreas();
     if (areas.length) {
-      this.choose(areas[(areas.indexOf(this.#find()) + 1) % areas.length]);
+      let index = (areas.indexOf(this.#find()) + 1) % areas.length;
+      this.choose(areas[index], index);
     }
   }
 
@@ -320,8 +319,9 @@ export class SurfingkeysScroller {
    * can't see.
    *
    * @param {Element} [area] The whole document by default.
+   * @param {number} [colorIndex] See getAreaColor.
    */
-  highlight(area) {
+  highlight(area, colorIndex = 0) {
     this.#endHighlight();
     let { document, innerWidth, innerHeight } = this.#window;
     let rect = new this.#window.DOMRect(0, 0, innerWidth, innerHeight);
@@ -349,7 +349,8 @@ export class SurfingkeysScroller {
       ({ root } = content);
     }
     let box = document.createElement("div");
-    box.style.cssText = HIGHLIGHT_STYLE;
+    box.style.cssText = AREA_STYLE;
+    box.style.setProperty("--area-color", getAreaColor(colorIndex));
     for (let side of ["left", "top", "width", "height"]) {
       box.style[side] = `${rect[side]}px`;
     }
