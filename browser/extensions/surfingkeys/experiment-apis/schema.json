@@ -8,7 +8,12 @@
         "type": "function",
         "description": "Sets what the user's settings change about the keys of the built-in commands. The browser checks the contents, see sanitizeConfig in SurfingkeysKeys.sys.mjs.",
         "async": true,
-        "parameters": [{ "name": "config", "type": "any" }]
+        "parameters": [
+          {
+            "name": "config",
+            "type": "any"
+          }
+        ]
       },
       {
         "name": "runCommand",
@@ -16,19 +21,39 @@
         "description": "Runs a built-in command if the tab is selected.",
         "async": true,
         "parameters": [
-          { "name": "tabId", "type": "integer" },
-          { "name": "command", "type": "string" },
-          { "name": "count", "type": "integer" }
+          {
+            "name": "tabId",
+            "type": "integer"
+          },
+          {
+            "name": "command",
+            "type": "string"
+          },
+          {
+            "name": "count",
+            "type": "integer"
+          }
         ]
       },
       {
         "name": "openURLBar",
         "type": "function",
-        "description": "Runs a built-in command that opens the URL bar, and returns false if the user prefers the omnibar.",
+        "description": "Runs a built-in command that opens the URL bar, and returns false if the user prefers the omnibar. The options are text to search for, or links to list for the command openLinks.",
         "async": true,
         "parameters": [
-          { "name": "tabId", "type": "integer" },
-          { "name": "command", "type": "string" }
+          {
+            "name": "tabId",
+            "type": "integer"
+          },
+          {
+            "name": "command",
+            "type": "string"
+          },
+          {
+            "name": "options",
+            "type": "any",
+            "optional": true
+          }
         ]
       },
       {
@@ -43,7 +68,20 @@
         "type": "function",
         "description": "Closes that page and puts the text into the URL bar, or keeps the old text if there is none.",
         "async": true,
-        "parameters": [{ "name": "text", "type": "string", "optional": true }]
+        "parameters": [
+          {
+            "name": "text",
+            "type": "string",
+            "optional": true
+          }
+        ]
+      },
+      {
+        "name": "setBlocklist",
+        "type": "function",
+        "description": "Passes on the sites that the user has turned Surfingkeys off for.",
+        "async": true,
+        "parameters": [{ "name": "blocklist", "type": "any" }]
       },
       {
         "name": "getConfigFile",
@@ -57,21 +95,83 @@
         "type": "function",
         "description": "Remembers a local file to load the settings from and returns its URL. Any other location is returned as is, and no file is used then.",
         "async": true,
-        "parameters": [{ "name": "location", "type": "string" }]
+        "parameters": [
+          {
+            "name": "location",
+            "type": "string"
+          }
+        ]
       },
       {
         "name": "readConfigFile",
         "type": "function",
         "description": "Returns the text of the settings file. Fails for any other file.",
         "async": true,
-        "parameters": [{ "name": "url", "type": "string" }]
+        "parameters": [
+          {
+            "name": "url",
+            "type": "string"
+          }
+        ]
       },
       {
         "name": "getDefaultSearch",
         "type": "function",
         "description": "Returns the name and URL template of the default search engine, or null.",
         "async": true,
-        "parameters": [{ "name": "isPrivate", "type": "boolean" }]
+        "parameters": [
+          {
+            "name": "isPrivate",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "jumpToMark",
+        "type": "function",
+        "description": "Goes to a mark if the tab is selected.",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "integer"
+          },
+          {
+            "name": "mark",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "getContainers",
+        "type": "function",
+        "description": "Returns the name and cookieStoreId of each container tab type. The permission contextualIdentities would turn containers on for all users.",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "describeCommands",
+        "type": "function",
+        "description": "Returns the name, description and keys of each built-in command.",
+        "async": true,
+        "parameters": []
+      }
+    ],
+    "events": [
+      {
+        "name": "onRequest",
+        "type": "function",
+        "description": "The browser asks for something that the add-on stores. The listener returns the answer.",
+        "parameters": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "data",
+            "type": "any"
+          }
+        ]
       }
     ]
   }

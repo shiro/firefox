@@ -29,6 +29,8 @@ UPSTREAM_URL = "https://github.com/brookhong/Surfingkeys"
 
 ADDON_ID = "surfingkeys@builtin"
 EXTRA_PERMISSIONS = ["mozillaAddons"]
+# This one turns container tabs on for every user as soon as the add-on starts.
+DROPPED_PERMISSIONS = ["contextualIdentities"]
 EXPERIMENT_APIS = {
     "surfingkeysNative": {
         "schema": "experiment-apis/schema.json",
@@ -79,8 +81,11 @@ def update_manifest(path):
     manifest = json.loads(path.read_text(encoding="utf-8"))
     manifest["browser_specific_settings"] = {"gecko": {"id": ADDON_ID}}
     manifest["experiment_apis"] = EXPERIMENT_APIS
-    manifest["permissions"] += [
-        p for p in EXTRA_PERMISSIONS if p not in manifest["permissions"]
+    permissions = [
+        p for p in manifest["permissions"] if p not in DROPPED_PERMISSIONS
+    ]
+    manifest["permissions"] = permissions + [
+        p for p in EXTRA_PERMISSIONS if p not in permissions
     ]
     path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", "utf-8")
     return manifest

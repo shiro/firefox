@@ -22,6 +22,7 @@ const MAX_REMAPS = 1000;
 const MAX_SITES = 200;
 const MAX_KEYS_LENGTH = 64;
 const MAX_PATTERN_LENGTH = 1000;
+const MAX_URL_LENGTH = 2000;
 
 // Leaves a key sequence, link hints or a text field.
 const ESCAPE = "escape";
@@ -31,6 +32,10 @@ const DEFAULT_OPTIONS = Object.freeze({
   hintCharacters: "asdfgqwertzxcvb",
   scrollStepSize: 70,
   smoothScroll: true,
+  // From runtime.js in Surfingkeys.
+  previousPage:
+    "(\\b(prev|previous)\\b)|上页|上一页|前页|上頁|上一頁|前頁|<<|«",
+  nextPage: "(\\b(next)\\b)|下页|下一页|后页|下頁|下一頁|後頁|>>|»",
 });
 
 // Scrolling, by lines or by pages.
@@ -47,13 +52,28 @@ export const SCROLL_COMMANDS = Object.freeze({
   scrollBottom: { pages: Infinity },
   scrollLeftmost: { pages: -Infinity, isHorizontal: true },
   scrollRightmost: { pages: Infinity, isHorizontal: true },
+  scrollToPercentage: { isRatio: true },
 });
 
-// Link hints, and where a link opens.
+// Other commands that the focused document runs itself.
+export const PAGE_COMMANDS = new Set([
+  "focusInput",
+  "nextPage",
+  "previousPage",
+  "passThrough",
+  "passThroughOnce",
+]);
+
+// Link hints: what happens to the element, and which elements get one.
 export const HINT_COMMANDS = Object.freeze({
-  hintCurrentTab: "current",
-  hintNewTab: "foreground",
-  hintBackgroundTab: "background",
+  hintCurrentTab: { action: "current" },
+  hintNewTab: { action: "foreground" },
+  hintBackgroundTab: { action: "background" },
+  hintMultiple: { action: "background", filter: "links", isMultiple: true },
+  hintImagesAndButtons: { action: "current", filter: "imagesAndButtons" },
+  hintTextFields: { action: "current", filter: "textFields" },
+  hintCopyLink: { action: "copy", filter: "links" },
+  hintHover: { action: "hover" },
 });
 
 export const WINDOW_COMMANDS = new Set([
@@ -105,6 +125,40 @@ export const WINDOW_COMMANDS = new Set([
   "copyAllURLs",
   "openPrivateWindow",
   "openSettings",
+  "tabHistoryBack",
+  "tabHistoryForward",
+  "firstActivatedTab",
+  "lastActivatedTab",
+  "playingTab",
+  "closePlayingTab",
+  "moveTabToWindow",
+  "closeMatchingTabs",
+  "gatherMatchingTabs",
+  "gatherAllTabs",
+  "groupTab",
+  "groupTabsByDomain",
+  "removeQuery",
+  "removeHash",
+  "openClipboard",
+  "screenshot",
+  "browseBookmarks",
+  "addBookmark",
+  "removeBookmark",
+  "searchTabHistory",
+  "searchMarks",
+  "addMark",
+  "jumpToMark",
+  "jumpToMarkInNewTab",
+  "openSession",
+  "showHelp",
+  "quit",
+]);
+
+// These take one more key.
+export const KEY_ARGUMENT_COMMANDS = new Set([
+  "addMark",
+  "jumpToMark",
+  "jumpToMarkInNewTab",
 ]);
 
 // These take the alias of a search engine after a colon.
@@ -175,7 +229,7 @@ export const DEFAULT_KEYMAP = Object.freeze({
   yT: "duplicateTabInBackground",
   "<<": "moveTabLeft",
   ">>": "moveTabRight",
-  W: "moveTabToNewWindow",
+  W: "moveTabToWindow",
   gxt: "closeTabToLeft",
   gxT: "closeTabToRight",
   gx0: "closeTabsToLeft",
@@ -198,6 +252,41 @@ export const DEFAULT_KEYMAP = Object.freeze({
   yY: "copyAllURLs",
   oi: "openPrivateWindow",
   ";e": "openSettings",
+  "%": "scrollToPercentage",
+  gi: "focusInput",
+  "[[": "previousPage",
+  "]]": "nextPage",
+  "<Alt-i>": "passThrough",
+  p: "passThroughOnce",
+  q: "hintImagesAndButtons",
+  i: "hintTextFields",
+  ya: "hintCopyLink",
+  cf: "hintMultiple",
+  "<Ctrl-h>": "hintHover",
+  B: "tabHistoryBack",
+  F: "tabHistoryForward",
+  gT: "firstActivatedTab",
+  gt: "lastActivatedTab",
+  gp: "playingTab",
+  gxp: "closePlayingTab",
+  ";x": "closeMatchingTabs",
+  ";gt": "gatherMatchingTabs",
+  ";gw": "gatherAllTabs",
+  ";G": "groupTab",
+  "g?": "removeQuery",
+  "g#": "removeHash",
+  cc: "openClipboard",
+  yg: "screenshot",
+  ";b": "browseBookmarks",
+  ab: "addBookmark",
+  ";db": "removeBookmark",
+  H: "searchTabHistory",
+  om: "searchMarks",
+  m: "addMark",
+  "'": "jumpToMark",
+  "<Ctrl-'>": "jumpToMarkInNewTab",
+  "?": "showHelp",
+  ZQ: "quit",
 });
 
 export function isCommand(name) {
@@ -205,11 +294,25 @@ export function isCommand(name) {
     return false;
   }
   return (
-    Object.hasOwn(SCROLL_COMMANDS, name) ||
+    isPageCommand(name) ||
     Object.hasOwn(HINT_COMMANDS, name) ||
     WINDOW_COMMANDS.has(name) ||
     isSearchCommand(name)
   );
+}
+
+export function isPageCommand(name) {
+  return Object.hasOwn(SCROLL_COMMANDS, name) || PAGE_COMMANDS.has(name);
+}
+
+/**
+ * Checks the key that a command from KEY_ARGUMENT_COMMANDS was typed with.
+ *
+ * @param {any} value
+ * @returns {boolean}
+ */
+export function isKeyArgument(value) {
+  return typeof value == "string" && [...value].length == 1;
 }
 
 function isSearchCommand(name) {
@@ -238,19 +341,22 @@ function tokenize(keys) {
 const isKeys = value =>
   typeof value == "string" && !!value && value.length <= MAX_KEYS_LENGTH;
 
-function sanitizeSite(site) {
-  let { pattern, flags, keys, source, only } = site ?? {};
-  if (
-    typeof pattern != "string" ||
-    pattern.length > MAX_PATTERN_LENGTH ||
-    typeof flags != "string"
-  ) {
-    return null;
-  }
-  flags = flags.replace(/[gy]/g, "");
+function isPattern(pattern, flags) {
   try {
     new RegExp(pattern, flags);
   } catch {
+    return false;
+  }
+  return pattern.length <= MAX_PATTERN_LENGTH;
+}
+
+function sanitizeSite(site) {
+  let { pattern, flags, keys, source, only } = site ?? {};
+  if (typeof pattern != "string" || typeof flags != "string") {
+    return null;
+  }
+  flags = flags.replace(/[gy]/g, "");
+  if (!isPattern(pattern, flags)) {
     return null;
   }
   if (Array.isArray(only)) {
@@ -334,6 +440,12 @@ export function sanitizeConfig(config) {
   if (typeof digitForRepeat == "boolean") {
     result.options.digitForRepeat = digitForRepeat;
   }
+  for (let name of ["previousPage", "nextPage"]) {
+    let pattern = options?.[name];
+    if (typeof pattern == "string" && isPattern(pattern, "i")) {
+      result.options[name] = pattern;
+    }
+  }
   if (typeof smoothScroll == "boolean") {
     result.options.smoothScroll = smoothScroll;
   }
@@ -375,6 +487,8 @@ export function buildKeymap(config, url) {
   for (let [keys, source] of Object.entries(config.remaps)) {
     remap(keys, source);
   }
+  // Keeps a slow pattern from meeting a long data: URL.
+  url = url?.slice(0, MAX_URL_LENGTH);
   for (let { pattern, flags, keys, source, only } of config.sites) {
     if (!url || !new RegExp(pattern, flags).test(url)) {
       continue;
@@ -455,8 +569,11 @@ export function keyFromEvent(event) {
  * Matches a stream of keys against a keymap.
  */
 export class KeySequence {
+  // A command that waits for one more key.
+  #command = null;
   #count = "";
   #digits;
+  #typed = "";
   #root = new Map();
   #node = this.#root;
 
@@ -475,7 +592,21 @@ export class KeySequence {
   }
 
   get pending() {
-    return this.#node != this.#root || !!this.#count;
+    return this.#node != this.#root || !!this.#count || !!this.#command;
+  }
+
+  /**
+   * The command that the next key is the argument of, or null.
+   */
+  get awaiting() {
+    return this.#command?.command ?? null;
+  }
+
+  /**
+   * The keys of the unfinished sequence, to show to the user.
+   */
+  get typed() {
+    return this.pending ? this.#typed : "";
   }
 
   isEscape(key) {
@@ -483,6 +614,8 @@ export class KeySequence {
   }
 
   reset() {
+    this.#command = null;
+    this.#typed = "";
     this.#node = this.#root;
     this.#count = "";
   }
@@ -491,13 +624,28 @@ export class KeySequence {
    * @param {string} key A key from keyFromEvent.
    * @returns {?object}
    *   Null if the key means nothing here. Otherwise the key has to be consumed,
-   *   and the object has a command and a count once a mapping is complete.
+   *   and the object has a command and a count once a mapping is complete, and
+   *   an argument for a command from KEY_ARGUMENT_COMMANDS.
    */
   feed(key) {
+    let typed = this.typed + key;
+    let result = this.#feed(key);
+    this.#typed = this.pending ? typed : "";
+    return result;
+  }
+
+  #feed(key) {
     if (this.isEscape(key)) {
       let { pending } = this;
       this.reset();
       return pending ? {} : null;
+    }
+    if (this.#command) {
+      let result = isKeyArgument(key)
+        ? { ...this.#command, argument: key }
+        : null;
+      this.reset();
+      return result;
     }
     if (this.#node == this.#root && this.#digits) {
       if (/^[1-9]$/.test(key) || (this.#count && key == "0")) {
@@ -516,6 +664,10 @@ export class KeySequence {
     }
     let count = clampCount(parseInt(this.#count, 10));
     this.reset();
+    if (KEY_ARGUMENT_COMMANDS.has(node.command)) {
+      this.#command = { command: node.command, count };
+      return {};
+    }
     return { command: node.command, count };
   }
 }

@@ -37,6 +37,11 @@ const CLICKABLE = [
   "toolbarbutton",
 ].join(",");
 
+const FILTERS = {
+  links: "a[href]",
+  imagesAndButtons: "img, button, [role=button], toolbarbutton",
+};
+
 const NON_TEXT_INPUTS = new Set([
   "button",
   "checkbox",
@@ -58,6 +63,8 @@ const MOUSE_EVENTS = [
   "mouseup",
   "click",
 ];
+
+const HOVER_EVENTS = ["pointerover", "mouseover", "mouseenter"];
 
 const LISTENED_EVENTS = ["scroll", "resize", "mousedown", "pagehide"];
 const LISTENER_OPTIONS = { capture: true, mozSystemGroup: true };
@@ -123,11 +130,124 @@ function parentOf(element) {
   return element.parentElement ?? element.getRootNode().host ?? null;
 }
 
+function isTextField(element) {
+  return (
+    isEditable(element) &&
+    !element.matches("select, menulist, richlistbox") &&
+    !element.readOnly
+  );
+}
+
+function getVisibleElements(window, filter) {
+  let elements = [];
+  for (let element of iterateElements(window.document)) {
+    if (
+      filter(element) &&
+      element.checkVisibility({ visibilityProperty: true }) &&
+      !element.disabled
+    ) {
+      elements.push(element);
+    }
+  }
+  return elements;
+}
+
+/**
+ * Focuses the first text field of a document.
+ *
+ * @param {Window} window
+ */
+export function focusInput(window) {
+  let [field] = getVisibleElements(window, isTextField);
+  field?.focus({ focusVisible: true });
+}
+
+/**
+ * Clicks the link or button to another page of a series.
+ *
+ * @param {Window} window
+ * @param {string} rel
+ * @param {string} pattern Matches the text if there is no link with this rel.
+ */
+export function followLink(window, rel, pattern) {
+  let regexp = new RegExp(pattern, "i");
+  let controls = getVisibleElements(window, element =>
+    element.matches("a, button, [role=button], toolbarbutton")
+  );
+  let target =
+    controls.find(element => element.matches(`[rel~=${rel}]`)) ??
+    controls.find(({ id, title, ariaLabel, textContent }) =>
+      [textContent.trim(), ariaLabel, title, id].some(
+        text => text && text.length < 50 && regexp.test(text)
+      )
+    );
+  if (target) {
+    click(target, "current");
+  }
+}
+
+function click(target, action) {
+  let window = target.documentGlobal;
+  if (target.namespaceURI == XUL_NS) {
+    target.focus();
+    if (target.localName == "menulist") {
+      target.openMenu(true);
+    } else {
+      target.click();
+    }
+    return;
+  }
+  if (action != "hover") {
+    target.focus({ focusVisible: true });
+    if (isEditable(target)) {
+      return;
+    }
+  }
+  let isInTab =
+    (action == "background" || action == "foreground") &&
+    target.closest("a[href]");
+  let isMac = AppConstants.platform == "macosx";
+  let rect = getRect(target);
+  window.document.notifyUserGestureActivation();
+  for (let type of action == "hover" ? HOVER_EVENTS : MOUSE_EVENTS) {
+    let EventType =
+      type == "click" || type.startsWith("pointer")
+        ? window.PointerEvent
+        : window.MouseEvent;
+    target.dispatchEvent(
+      new EventType(type, {
+        bubbles: !type.endsWith("enter"),
+        cancelable: true,
+        composed: true,
+        view: window,
+        detail: action == "hover" ? 0 : 1,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+        ctrlKey: isInTab && !isMac,
+        metaKey: isInTab && isMac,
+        shiftKey: isInTab && action == "foreground",
+      })
+    );
+  }
+}
+
+// The first line of a wrapped link, whose bounding box can be mostly empty.
+function getRect(element) {
+  let rects = element.localName == "a" ? element.getClientRects() : [];
+  for (let rect of rects) {
+    if (rect.width > MIN_SIZE && rect.height > MIN_SIZE) {
+      return rect;
+    }
+  }
+  return element.getBoundingClientRect();
+}
+
 /**
  * The link hints of one document.
  */
 export class SurfingkeysHints {
   #content = null;
+  #isClicking = false;
   #labels = [];
   #onDismiss;
   #targets = [];
@@ -141,10 +261,11 @@ export class SurfingkeysHints {
   /**
    * Finds the elements to label.
    *
+   * @param {string} [filter] See HINT_COMMANDS.
    * @returns {Promise<number>}
    */
-  async collect() {
-    let targets = this.#findClickable();
+  async collect(filter) {
+    let targets = this.#findClickable(filter);
     if (this.#window.browsingContext.parent) {
       targets = await this.#filterVisibleInTab(targets);
     }
@@ -152,13 +273,19 @@ export class SurfingkeysHints {
     return this.#targets.length;
   }
 
-  #findClickable() {
+  #isWanted(element, filter) {
+    return filter == "textFields"
+      ? isTextField(element)
+      : element.matches(FILTERS[filter]);
+  }
+
+  #findClickable(filter) {
     let window = this.#window;
     let { innerWidth, innerHeight } = window;
     let controls = new Set();
     let pointers = new Set();
     for (let element of iterateElements(window.document)) {
-      let rect = this.#getRect(element);
+      let rect = getRect(element);
       if (
         rect.width <= MIN_SIZE ||
         rect.height <= MIN_SIZE ||
@@ -169,7 +296,12 @@ export class SurfingkeysHints {
       ) {
         continue;
       }
-      let isControl = element.matches(CLICKABLE);
+      let isControl = filter
+        ? this.#isWanted(element, filter)
+        : element.matches(CLICKABLE);
+      if (filter && !isControl) {
+        continue;
+      }
       let style = window.getComputedStyle(element);
       if (
         (!isControl && !style.cursor.startsWith("pointer")) ||
@@ -204,20 +336,9 @@ export class SurfingkeysHints {
       }
     }
     return [...controls, ...pointers].sort((a, b) => {
-      let [first, second] = [this.#getRect(a), this.#getRect(b)];
+      let [first, second] = [getRect(a), getRect(b)];
       return first.top - second.top || first.left - second.left;
     });
-  }
-
-  // The first line of a wrapped link, whose bounding box can be mostly empty.
-  #getRect(element) {
-    let rects = element.localName == "a" ? element.getClientRects() : [];
-    for (let rect of rects) {
-      if (rect.width > MIN_SIZE && rect.height > MIN_SIZE) {
-        return rect;
-      }
-    }
-    return element.getBoundingClientRect();
   }
 
   #isOnTop(element, rect) {
@@ -291,7 +412,7 @@ export class SurfingkeysHints {
   handleEvent(event) {
     if (event.type == "scroll" || event.type == "resize") {
       this.#place();
-    } else if (event.isTrusted) {
+    } else if (event.isTrusted && !this.#isClicking) {
       this.#onDismiss();
     }
   }
@@ -300,7 +421,7 @@ export class SurfingkeysHints {
     let { innerWidth, innerHeight } = this.#window;
     let taken = new Set();
     for (let { node, target } of this.#labels) {
-      let rect = this.#getRect(target);
+      let rect = getRect(target);
       let isVisible =
         rect.bottom > 0 &&
         rect.right > 0 &&
@@ -328,52 +449,20 @@ export class SurfingkeysHints {
     }
   }
 
-  activate(index, where) {
+  activate(index, action) {
     let target = this.#targets[index];
     if (!target?.isConnected) {
       return;
     }
-    if (target.namespaceURI == XUL_NS) {
-      this.#activateXUL(target);
+    if (action == "copy") {
+      Cc["@mozilla.org/widget/clipboardhelper;1"]
+        .getService(Ci.nsIClipboardHelper)
+        .copyString(target.href, this.#window.windowGlobalChild.windowContext);
       return;
     }
-    target.focus({ focusVisible: true });
-    if (isEditable(target)) {
-      return;
-    }
-    let isInTab = where != "current" && target.closest("a[href]");
-    let isMac = AppConstants.platform == "macosx";
-    let rect = this.#getRect(target);
-    this.#window.document.notifyUserGestureActivation();
-    for (let type of MOUSE_EVENTS) {
-      let EventType =
-        type == "click" || type.startsWith("pointer")
-          ? this.#window.PointerEvent
-          : this.#window.MouseEvent;
-      target.dispatchEvent(
-        new EventType(type, {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          view: this.#window,
-          detail: 1,
-          clientX: rect.left + rect.width / 2,
-          clientY: rect.top + rect.height / 2,
-          ctrlKey: isInTab && !isMac,
-          metaKey: isInTab && isMac,
-          shiftKey: isInTab && where == "foreground",
-        })
-      );
-    }
-  }
-
-  #activateXUL(target) {
-    target.focus();
-    if (target.localName == "menulist") {
-      target.openMenu(true);
-    } else {
-      target.click();
-    }
+    this.#isClicking = true;
+    click(target, action);
+    this.#isClicking = false;
   }
 
   destroy() {
