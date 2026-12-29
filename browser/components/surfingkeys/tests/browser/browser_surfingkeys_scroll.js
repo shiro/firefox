@@ -30,6 +30,56 @@ add_task(async function test_about_page() {
   await withFocusedTab("about:license", checkScrolling);
 });
 
+// How the page moves is the same as with Surfingkeys' own scrolling: 70 pixels in
+// 100 ms, and on at that speed while the key is down.
+async function checkSmoothScrolling(browser) {
+  await SpecialPowers.spawn(browser, [], () => {
+    content.scrollTo({ top: 0, behavior: "instant" });
+    content.positions = [];
+    content.addEventListener("scroll", () => {
+      content.positions.push([content.performance.now(), content.scrollY]);
+    });
+  });
+  type("jjj");
+  await waitForScrollTop(browser, y => y == 210, "Quick presses add up");
+  let positions = await SpecialPowers.spawn(
+    browser,
+    [],
+    () => content.positions
+  );
+  Assert.greater(positions.length, 2, "It takes several frames");
+  let last = positions.at(-1);
+  Assert.less(last[0] - positions[0][0], 400, "It soon comes to rest");
+
+  EventUtils.synthesizeKey("j", { type: "keydown", code: "KeyJ" });
+  await waitForScrollTop(browser, y => y > 500, "A held key goes on scrolling");
+  EventUtils.synthesizeKey("j", { type: "keyup", code: "KeyJ" });
+  await flushKeys(browser);
+  await waitForFrames(browser);
+  let end = await getScrollTop(browser);
+  await waitForFrames(browser);
+  is(await getScrollTop(browser), end, "It stops when the key is released");
+  let [first, second] = await SpecialPowers.spawn(browser, [], () => [
+    content.positions.find(([, y]) => y > 280),
+    content.positions.at(-1),
+  ]);
+  let speed = (second[1] - first[1]) / (second[0] - first[0]);
+  Assert.less(Math.abs(speed - 0.7), 0.2, `The speed is even: ${speed}`);
+
+  type("jk");
+  await waitForScrollTop(browser, y => y == end, "Opposite keys cancel out");
+  type("gg");
+  await waitForScrollTop(browser, y => y == 0, "gg scrolls to the top");
+}
+
+add_task(async function test_smooth_scrolling() {
+  await withFocusedTab("about:license", checkSmoothScrolling);
+  await withFocusedTab(SYNTHETIC_PAGE, async browser => {
+    await waitForClaim(browser);
+    await checkSmoothScrolling(browser);
+  });
+});
+
 add_task(async function test_nested_scroller() {
   await withFocusedTab("about:preferences", async browser => {
     await SpecialPowers.pushPrefEnv({ set: [["general.smoothScroll", false]] });

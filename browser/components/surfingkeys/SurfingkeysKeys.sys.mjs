@@ -33,6 +33,7 @@ const ESCAPE = "escape";
 const DEFAULT_OPTIONS = Object.freeze({
   digitForRepeat: true,
   hintCharacters: "asdfgqwertzxcvb",
+  scrollFriction: 0,
   scrollStepSize: 70,
   smoothScroll: true,
   caseSensitive: false,
@@ -617,7 +618,8 @@ export function sanitizeConfig(config) {
       result.options[name] = options[name];
     }
   }
-  let { hintCharacters, modeAfterYank, scrollStepSize } = options ?? {};
+  let { hintCharacters, modeAfterYank, scrollFriction, scrollStepSize } =
+    options ?? {};
   if (["Caret", "Normal"].includes(modeAfterYank)) {
     result.options.modeAfterYank = modeAfterYank;
   }
@@ -626,6 +628,9 @@ export function sanitizeConfig(config) {
     if (typeof pattern == "string" && isPattern(pattern, "i")) {
       result.options[name] = pattern;
     }
+  }
+  if (scrollFriction >= 0 && scrollFriction <= 1000) {
+    result.options.scrollFriction = Number(scrollFriction);
   }
   if (scrollStepSize >= 1 && scrollStepSize <= 5000) {
     result.options.scrollStepSize = Number(scrollStepSize);
