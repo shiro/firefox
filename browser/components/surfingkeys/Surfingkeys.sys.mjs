@@ -5,16 +5,19 @@
 import {
   ADDON_ID,
   CONFIG_SHARED_DATA,
+  DEFAULT_ENGINES,
   EXTERNAL_ADDON_IDS,
   HINT_COMMANDS,
   KeySequence,
   SCROLL_COMMANDS,
+  SEARCH_COMMANDS,
   WINDOW_COMMANDS,
   buildKeymap,
   clampCount,
   isCommand,
   keyFromEvent,
   sanitizeConfig,
+  splitCommand,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
@@ -26,9 +29,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
   HintSession:
     "moz-src:///browser/components/surfingkeys/SurfingkeysParent.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+  SurfingkeysUrlbar:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
   SessionWindowUI:
     "moz-src:///browser/components/sessionstore/SessionWindowUI.sys.mjs",
-  UrlbarShared: "chrome://browser/content/urlbar/UrlbarShared.mjs",
 });
 
 const CONFIG_PREF = "browser.surfingkeys.config";
@@ -40,6 +44,13 @@ XPCOMUtils.defineLazyPreferenceGetter(
   "enabled",
   "browser.surfingkeys.enabled",
   false
+);
+
+XPCOMUtils.defineLazyPreferenceGetter(
+  lazy,
+  "useURLBar",
+  "browser.surfingkeys.urlbar",
+  true
 );
 
 const COMMANDS = {
@@ -60,20 +71,133 @@ const COMMANDS = {
   reload: win => win.BrowserCommands.reload(),
   goBack: win => win.gBrowser.canGoBack && win.gBrowser.goBack(),
   goForward: win => win.gBrowser.canGoForward && win.gBrowser.goForward(),
-  copyURL(win) {
+  copyURL: win =>
+    copyText(win, win.gBrowser.selectedBrowser.currentURI.displaySpec),
+  pickTab: win => openURLBar(win, { restrict: "OPENPAGE" }),
+  openURL: win => openURLBar(win),
+  openURLInNewTab: win => openURLBar(win, { newTab: true }),
+  openCommands: win => openURLBar(win, { restrict: "ACTION" }),
+  searchBookmarks: win => openURLBar(win, { restrict: "BOOKMARK" }),
+  searchBookmarksInNewTab: win =>
+    openURLBar(win, { restrict: "BOOKMARK", newTab: true }),
+  searchHistory: win => openURLBar(win, { restrict: "HISTORY" }),
+  searchHistoryInNewTab: win =>
+    openURLBar(win, { restrict: "HISTORY", newTab: true }),
+  searchClosedTabs: win =>
+    openURLBar(win, { restrict: "HISTORY", closedTabs: true }),
+  searchClosedTabsInNewTab: win =>
+    openURLBar(win, { restrict: "HISTORY", closedTabs: true, newTab: true }),
+  duplicateTab(win) {
+    let { gBrowser } = win;
+    gBrowser.selectedTab = gBrowser.duplicateTab(gBrowser.selectedTab);
+  },
+  duplicateTabInBackground: ({ gBrowser }) =>
+    gBrowser.duplicateTab(gBrowser.selectedTab),
+  moveTabLeft({ gBrowser }, count) {
+    while (count--) {
+      gBrowser.moveTabBackward();
+    }
+  },
+  moveTabRight({ gBrowser }, count) {
+    while (count--) {
+      gBrowser.moveTabForward();
+    }
+  },
+  moveTabToNewWindow: ({ gBrowser }) =>
+    gBrowser.replaceTabWithWindow(gBrowser.selectedTab),
+  closeTabToLeft: win => closeNeighbor(win, -1),
+  closeTabToRight: win => closeNeighbor(win, 1),
+  closeTabsToLeft: ({ gBrowser }) =>
+    gBrowser.removeTabsToTheStartFrom(gBrowser.selectedTab),
+  closeTabsToRight: ({ gBrowser }) =>
+    gBrowser.removeTabsToTheEndFrom(gBrowser.selectedTab),
+  closeOtherTabs: ({ gBrowser }) =>
+    gBrowser.removeAllTabsBut(gBrowser.selectedTab),
+  togglePin({ gBrowser }) {
+    let tab = gBrowser.selectedTab;
+    if (tab.pinned) {
+      gBrowser.unpinTab(tab);
+    } else {
+      gBrowser.pinTab(tab);
+    }
+  },
+  toggleMute: ({ gBrowser }) => gBrowser.selectedTab.toggleMuteAudio(),
+  lastUsedTab({ gBrowser }) {
+    let others = gBrowser.visibleTabs.filter(tab => !tab.selected);
+    others.sort((a, b) => b.lastSeenActive - a.lastSeenActive);
+    gBrowser.selectedTab = others[0] ?? gBrowser.selectedTab;
+  },
+  zoomIn: win => win.FullZoom.enlarge(win.gBrowser.selectedBrowser),
+  zoomOut: win => win.FullZoom.reduce(win.gBrowser.selectedBrowser),
+  zoomReset: win => win.FullZoom.reset(win.gBrowser.selectedBrowser),
+  find: win => win.gLazyFindCommand("onFindCommand"),
+  findNext: win => win.gLazyFindCommand("onFindAgainCommand", false),
+  findPrevious: win => win.gLazyFindCommand("onFindAgainCommand", true),
+  goUp(win, count) {
+    let url = getWebURL(win);
+    if (url) {
+      let path = url.pathname.split("/").filter(part => part);
+      let kept = path.slice(0, -count);
+      let end = kept.length ? "/" : "";
+      win.openWebLinkIn(`${url.origin}/${kept.join("/")}${end}`, "current");
+    }
+  },
+  goToRoot(win) {
+    let url = getWebURL(win);
+    if (url) {
+      win.openWebLinkIn(`${url.origin}/`, "current");
+    }
+  },
+  viewSource: win =>
+    win.BrowserCommands.viewSource(win.gBrowser.selectedBrowser),
+  copyTitle: win => copyText(win, win.gBrowser.selectedBrowser.contentTitle),
+  copyHost(win) {
     let { selectedBrowser } = win.gBrowser;
+    copyText(win, URL.parse(selectedBrowser.currentURI.spec)?.host);
+  },
+  copyAllURLs: win =>
+    copyText(
+      win,
+      win.gBrowser.visibleTabs
+        .map(tab => tab.linkedBrowser.currentURI.displaySpec)
+        .join("\n")
+    ),
+  openPrivateWindow: win => win.OpenBrowserWindow({ private: true }),
+  openSettings(win) {
+    let policy = WebExtensionPolicy.getByID(ADDON_ID);
+    if (policy) {
+      win.openTrustedLinkIn(policy.getURL("pages/options.html"), "tab");
+    }
+  },
+};
+
+function openURLBar(win, options = {}) {
+  lazy.SurfingkeysUrlbar.open(win, options).catch(console.error);
+}
+
+function getWebURL(win) {
+  let url = URL.parse(win.gBrowser.currentURI.spec);
+  return /^https?:$/.test(url?.protocol) ? url : null;
+}
+
+function closeNeighbor({ gBrowser }, step) {
+  let tabs = gBrowser.visibleTabs;
+  let tab = tabs[tabs.indexOf(gBrowser.selectedTab) + step];
+  if (tab) {
+    gBrowser.removeTab(tab, { animate: true });
+  }
+}
+
+function copyText(win, text) {
+  if (text) {
     Cc["@mozilla.org/widget/clipboardhelper;1"]
       .getService(Ci.nsIClipboardHelper)
       .copyString(
-        selectedBrowser.currentURI.displaySpec,
-        selectedBrowser.browsingContext.currentWindowGlobal
+        text,
+        win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal
       );
-  },
-  pickTab: win =>
-    win.gURLBar.search(`${lazy.UrlbarShared.RESTRICT_TOKENS.OPENPAGE} `),
-  openURL: win => win.openLocation(),
-  openURLInNewTab: win => win.BrowserCommands.openTab(),
-};
+  }
+}
 
 // Returns null for a location that is not a local file.
 function getLocalFile(location) {
@@ -174,6 +298,9 @@ class WindowKeys {
       }
     } else if (!this.#isNothingFocused(activeElement)) {
       this.#sequence?.reset();
+      if (!event.isComposing && this.#win.gURLBar?.focused) {
+        this.#handleURLBarKey(event);
+      }
       return;
     }
 
@@ -196,6 +323,17 @@ class WindowKeys {
     this.#consumed.add(event.code);
     if (result.command) {
       Surfingkeys.run(this.#win, result.command, result.count);
+    }
+  }
+
+  #handleURLBarKey(event) {
+    let key = keyFromEvent(event);
+    if (
+      key.length > 1 &&
+      lazy.SurfingkeysUrlbar.handleKey(this.#win, key, Surfingkeys.config)
+    ) {
+      this.#consume(event);
+      this.#consumed.add(event.code);
     }
   }
 
@@ -400,6 +538,15 @@ export const Surfingkeys = {
       COMMANDS[command](win, count);
       return;
     }
+    let [name, alias] = splitCommand(command);
+    if (SEARCH_COMMANDS.has(name)) {
+      let engines = { ...DEFAULT_ENGINES, ...this.config.engines };
+      if (Object.hasOwn(engines, alias)) {
+        let newTab = name == "searchWithInNewTab";
+        openURLBar(win, { alias: engines[alias], newTab });
+      }
+      return;
+    }
     let { selectedBrowser } = win.gBrowser;
     if (Object.hasOwn(HINT_COMMANDS, command)) {
       selectedBrowser.focus();
@@ -417,7 +564,8 @@ export const Surfingkeys = {
    *
    * @param {MozTabbrowserTab} tab
    * @param {string} command
-   * @param {number} count
+   * @param {number} [count]
+   * @returns {boolean} Whether the command was run.
    */
   runInTab(tab, command, count) {
     let win =
@@ -426,6 +574,19 @@ export const Surfingkeys = {
     if (win) {
       this.run(win, command, count);
     }
+    return !!win;
+  },
+
+  /**
+   * Runs a command that opens the URL bar in place of the add-on's omnibar,
+   * unless the user prefers the latter.
+   *
+   * @param {MozTabbrowserTab} tab
+   * @param {string} command
+   * @returns {boolean} Whether the command was run.
+   */
+  openURLBarInTab(tab, command) {
+    return lazy.useURLBar && this.runInTab(tab, command);
   },
 
   /**

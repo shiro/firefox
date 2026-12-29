@@ -1349,6 +1349,8 @@ pref("browser.ctrlTab.maxPreviews", 7);
 
 // Handle the core Surfingkeys commands where its content script can't run.
 pref("browser.surfingkeys.enabled", true);
+// Open the URL bar where Surfingkeys would show its own omnibar.
+pref("browser.surfingkeys.urlbar", true);
 
 // By default, do not export HTML at shutdown.
 // If true, at shutdown the bookmarks in your menu and toolbar will

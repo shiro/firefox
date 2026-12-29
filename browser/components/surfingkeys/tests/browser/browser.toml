@@ -1,4 +1,5 @@
 [DEFAULT]
+prefs = ["browser.search.suggest.enabled=false"]
 support-files = [
   "file_hints.html",
   "file_synthetic.html",
@@ -22,3 +23,7 @@ support-files = [
 ["browser_surfingkeys_synthetic.js"]
 
 ["browser_surfingkeys_tabs.js"]
+
+["browser_surfingkeys_urlbar.js"]
+
+["browser_surfingkeys_urlbar_keys.js"]

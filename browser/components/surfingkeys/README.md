@@ -16,7 +16,15 @@ Vim-like keys that work in every tab, built from two layers:
 | `SurfingkeysChild.sys.mjs` | Decides on each key in the focused document, scrolls |
 | `SurfingkeysHints.sys.mjs` | Finds, labels and clicks elements in one document |
 | `SurfingkeysParent.sys.mjs` | Validates messages, runs hints across frames |
+| `SurfingkeysUrlbar.sys.mjs` | Opens the URL bar for searches, lists closed tabs |
 | `Surfingkeys.sys.mjs` | Window commands, stored configuration, keys without a page |
+
+`t`, `go`, `b`, `oh`, `ox`, `T` and the keys of search aliases such as `og` open the
+URL bar, on web pages too: the patch in `browser/extensions/surfingkeys/` sends them
+here in place of opening the add-on's omnibar. Set `browser.surfingkeys.urlbar` to
+false to have the omnibar back. It is still used for what the URL bar can't do:
+Surfingkeys commands (`:`), marks (`om`), word translation, bookmark folders, closing
+or gathering tabs, and `Front.openOmnibar` with a list or text of the user's own.
 
 `browser.surfingkeys.enabled` turns the native layer off at runtime. The add-on is
 not affected.
@@ -68,7 +76,8 @@ settings.scrollStepSize = 120;
 The settings are code, so they only ever run in the add-on's content scripts. After
 they have run, the content script describes the result as plain data: which default
 key each changed key now stands for, rules for single sites, the keys for Escape,
-and four options. A key that the user has given code of their own is dropped from
+four options, search aliases and the keys of `api.cmap`, which work in the results of
+the URL bar. A key that the user has given code of their own is dropped from
 the native layer, since that code can't run there. The parent process checks the
 data with `sanitizeConfig`, shares it with all processes and keeps it in
 `browser.surfingkeys.config` for the next startup. So a change to the file reaches
@@ -77,6 +86,13 @@ about: pages after the next load of a web page.
 `api.nativeCommand(name)` returns a function for `api.mapkey` that runs a command
 from `SurfingkeysKeys.sys.mjs`. On pages of the add-on it goes through the
 experiment API.
+
+## Search aliases
+
+A search alias opens the engine of the browser with the same name or site. If there is
+none, `SurfingkeysUrlbar.sys.mjs` adds one to the user's own engines the first time the
+key is used. It can be removed again in the settings for search. Functions that parse
+search suggestions only work in the omnibar.
 
 ## Security
 

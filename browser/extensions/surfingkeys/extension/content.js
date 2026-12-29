@@ -13005,6 +13005,7 @@ function claimKeys() {
 let defaultCodes, defaultKeysByCode, normal, front;
 let hintCharacters, isSiteSpecific = false;
 const siteRules = [];
+const engines = {}, urlbarKeys = {};
 const nativeCommands = new Map();
 
 function nativeCommand(name) {
@@ -13053,6 +13054,8 @@ function getNativeConfig() {
         remaps: getRemaps(),
         escapeKeys: _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].specialKeys["<Esc>"],
         sites: siteRules,
+        engines,
+        urlbarKeys,
         options: { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll },
     };
 }
@@ -13086,6 +13089,77 @@ function watchSiteMappings(api) {
     }));
 }
 
+function watchSearchAliases(api) {
+    const { addSearchAlias, cmap } = api;
+    api.addSearchAlias = (alias, prompt, url, ...rest) => {
+        addSearchAlias(alias, prompt, url, ...rest);
+        engines[alias] = { name: prompt, url };
+        // The mapping that the original function has just added for the alias.
+        const node = normal.mappings.find(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke("o" + alias));
+        if (node && node.meta) {
+            nativeCommands.set("searchWithInNewTab:" + alias, node.meta.code);
+        }
+    };
+    api.cmap = (keys, source, domain, annotation) => {
+        if (!domain) {
+            urlbarKeys[keys] = source;
+        }
+        cmap(keys, source, domain, annotation);
+    };
+}
+
+/*
+ * What the omnibar shows is shown by the URL bar of the browser, except for what it doesn't
+ * know. The omnibar is still used if the browser says that the user prefers it.
+ */
+function getURLBarCommand({ type, tabbed = true, extra, pref }) {
+    if (pref) {
+        return null;
+    }
+    const suffix = tabbed ? "InNewTab" : "";
+    switch (type) {
+        case "URLs":
+            return "openURL" + suffix;
+        case "Bookmarks":
+            return "searchBookmarks" + suffix;
+        case "History":
+            return "searchHistory" + suffix;
+        case "RecentlyClosed":
+            return "searchClosedTabs" + suffix;
+        case "SearchEngine":
+            return "searchWith" + suffix + ":" + extra;
+        case "Tabs":
+            return "pickTab";
+    }
+    return null;
+}
+
+function useURLBar(front) {
+    const { openOmnibar, chooseTab } = front;
+    const open = (command, fallback) => {
+        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('openURLBar', { command }, (response) => {
+            if (!response || !response.opened) {
+                fallback();
+            }
+        });
+    };
+    front.openOmnibar = (args) => {
+        const command = getURLBarCommand(args);
+        if (command) {
+            open(command, () => openOmnibar(args));
+        } else {
+            openOmnibar(args);
+        }
+    };
+    front.chooseTab = () => {
+        if (normal.repeats !== "") {
+            chooseTab();
+        } else {
+            open("pickTab", chooseTab);
+        }
+    };
+}
+
 document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("defaultSettingsLoaded"), ({ detail }) => {
     const { api } = detail;
     normal = detail.normal;
@@ -13097,6 +13171,7 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
         }
     }
     watchSiteMappings(api);
+    watchSearchAliases(api);
     api.nativeCommand = nativeCommand;
     const { setCharacters } = api.Hints;
     api.Hints.setCharacters = (characters) => {
@@ -13132,6 +13207,7 @@ if (window !== top) {
     readText: () => {},
     plugin: (modules) => {
         front = modules.front;
+        useURLBar(front);
     },
 });
 
