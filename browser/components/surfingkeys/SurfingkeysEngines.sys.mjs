@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { readClipboard } from "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs";
 import { DEFAULT_ENGINES } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs";
 
@@ -178,6 +179,30 @@ export const SurfingkeysEngines = {
       }
     }
     return findEngine(alias);
+  },
+
+  /**
+   * Opens the results for a text in a new tab.
+   *
+   * @param {Window} win
+   * @param {string} key
+   * @param {object} options
+   * @param {string} [options.text] What is in the clipboard counts without one.
+   * @param {boolean} [options.isOnSite] Whether to search on this site only.
+   */
+  async search(win, key, { text, isOnSite }) {
+    text ||= readClipboard(win);
+    let host = URL.parse(win.gBrowser.currentURI.spec)?.hostname;
+    if (text && isOnSite && host) {
+      text = `site:${host} ${text}`;
+    }
+    let engine = text && (await this.getEngine(win, key));
+    let submission = engine?.getSubmission(text);
+    if (submission) {
+      win.openTrustedLinkIn(submission.uri.spec, "tab", {
+        postData: submission.postData,
+      });
+    }
   },
 
   /**

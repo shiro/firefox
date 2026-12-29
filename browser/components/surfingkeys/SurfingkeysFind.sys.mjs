@@ -182,7 +182,7 @@ let gHistory = [];
 
 async function getHistory(win) {
   let history = await Surfingkeys.askAddon("getFindHistory");
-  if (Array.isArray(history) && history.length) {
+  if (Array.isArray(history)) {
     gHistory = history.filter(query => typeof query == "string");
   }
   return lazy.PrivateBrowsingUtils.isWindowPrivate(win)
