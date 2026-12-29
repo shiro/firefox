@@ -15,6 +15,7 @@ applied there, and the result is built with npm.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -81,9 +82,7 @@ def update_manifest(path):
     manifest = json.loads(path.read_text(encoding="utf-8"))
     manifest["browser_specific_settings"] = {"gecko": {"id": ADDON_ID}}
     manifest["experiment_apis"] = EXPERIMENT_APIS
-    permissions = [
-        p for p in manifest["permissions"] if p not in DROPPED_PERMISSIONS
-    ]
+    permissions = [p for p in manifest["permissions"] if p not in DROPPED_PERMISSIONS]
     manifest["permissions"] = permissions + [
         p for p in EXTRA_PERMISSIONS if p not in permissions
     ]
@@ -97,6 +96,28 @@ def strip_trailing_whitespace(root):
             lines = path.read_text(encoding="utf-8").split("\n")
             text = "\n".join(line.rstrip(" \t") for line in lines).rstrip("\n")
             path.write_text(text + "\n", "utf-8")
+
+
+def name_modules(root):
+    """Firefox checks that .js files parse as scripts, and .mjs files as modules."""
+    sources = [p for p in root.rglob("*") if p.suffix in {".js", ".html"}]
+    modules = [
+        p
+        for p in sources
+        if p.suffix == ".js"
+        and re.search(r"^export \{", p.read_text(encoding="utf-8"), re.M)
+    ]
+    for path in sources:
+        text = path.read_text(encoding="utf-8")
+        for module in modules:
+            text = re.sub(
+                rf"(['\"/]){re.escape(module.stem)}\.js\b",
+                rf"\1{module.stem}.mjs",
+                text,
+            )
+        path.write_text(text, "utf-8")
+    for module in modules:
+        module.rename(module.with_suffix(".mjs"))
 
 
 def bundled_versions(source):
@@ -130,6 +151,7 @@ def main():
         manifest = update_manifest(dist / "manifest.json")
         shutil.copy(source / "LICENSE", dist / "LICENSE")
         strip_trailing_whitespace(dist)
+        name_modules(dist)
 
         if EXTENSION.exists():
             shutil.rmtree(EXTENSION)

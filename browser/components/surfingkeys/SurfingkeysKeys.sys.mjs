@@ -15,6 +15,9 @@ export const EXTERNAL_ADDON_IDS = [
 // patches/0001-connect-to-the-native-layer.patch.
 export const CLAIM_VARIABLE = "surfingkeysHandlesKeys";
 
+// Set there in return: a function that runs commands in SurfingkeysChild.
+export const RUN_VARIABLE = "surfingkeysRun";
+
 export const CONFIG_SHARED_DATA = "Surfingkeys:Config";
 
 const MAX_COUNT = 100;
@@ -57,6 +60,8 @@ export const SCROLL_COMMANDS = Object.freeze({
 
 // Other commands that the focused document runs itself.
 export const PAGE_COMMANDS = new Set([
+  "nextScrollArea",
+  "resetScrollArea",
   "focusInput",
   "nextPage",
   "previousPage",
@@ -74,6 +79,7 @@ export const HINT_COMMANDS = Object.freeze({
   hintTextFields: { action: "current", filter: "textFields" },
   hintCopyLink: { action: "copy", filter: "links" },
   hintHover: { action: "hover" },
+  hintScrollArea: { action: "scrollArea", filter: "scrollAreas" },
 });
 
 export const WINDOW_COMMANDS = new Set([
@@ -151,8 +157,63 @@ export const WINDOW_COMMANDS = new Set([
   "jumpToMarkInNewTab",
   "openSession",
   "showHelp",
+  "nextFrame",
+  "topFrame",
   "quit",
 ]);
+
+/*
+ * What the add-on does itself when it handles a page, for its default keys. The
+ * other commands run here on every page, so that they are the same everywhere.
+ * These differ: they can do more with a content script, follow a setting that
+ * only the background page knows, or open the URL bar only if the user doesn't prefer the omnibar.
+ */
+const ADDON_COMMANDS = new Set([
+  "closeTab",
+  "hintCurrentTab",
+  "hintNewTab",
+  "hintBackgroundTab",
+  "hintMultiple",
+  "hintImagesAndButtons",
+  "hintTextFields",
+  "hintCopyLink",
+  "hintHover",
+  "focusInput",
+  "nextPage",
+  "previousPage",
+  "passThrough",
+  "passThroughOnce",
+  "find",
+  "findNext",
+  "findPrevious",
+  "openClipboard",
+  "screenshot",
+  "openSettings",
+  "showHelp",
+  "quit",
+  "pickTab",
+  "openURL",
+  "openURLInNewTab",
+  "openCommands",
+  "openSession",
+  "searchBookmarks",
+  "searchBookmarksInNewTab",
+  "searchHistory",
+  "searchHistoryInNewTab",
+  "searchClosedTabs",
+  "searchClosedTabsInNewTab",
+  "searchTabHistory",
+  "searchMarks",
+  "browseBookmarks",
+  "addBookmark",
+  "moveTabToWindow",
+  "closeMatchingTabs",
+  "gatherMatchingTabs",
+]);
+
+export function isAddonCommand(name) {
+  return ADDON_COMMANDS.has(name) || isSearchCommand(name);
+}
 
 // These take one more key.
 export const KEY_ARGUMENT_COMMANDS = new Set([
@@ -253,6 +314,11 @@ export const DEFAULT_KEYMAP = Object.freeze({
   oi: "openPrivateWindow",
   ";e": "openSettings",
   "%": "scrollToPercentage",
+  cs: "nextScrollArea",
+  cS: "resetScrollArea",
+  ";fs": "hintScrollArea",
+  w: "nextFrame",
+  ";w": "topFrame",
   gi: "focusInput",
   "[[": "previousPage",
   "]]": "nextPage",
@@ -461,7 +527,13 @@ export function sanitizeConfig(config) {
   return result;
 }
 
-function resolveSource(source) {
+/**
+ * Finds the command for a default key, or for a command name after a colon.
+ *
+ * @param {?string} source
+ * @returns {?string}
+ */
+export function resolveSource(source) {
   if (source?.startsWith(":") && isCommand(source.slice(1))) {
     return source.slice(1);
   }
