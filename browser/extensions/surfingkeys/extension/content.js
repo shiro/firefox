@@ -9270,6 +9270,54 @@ function createFront(insert, normal, hints, visual, browser) {
         });
     }
 
+    // Rich editors keep one line per block. innerText of the whole element puts an
+    // empty line between two <p>, so read the blocks one by one.
+    function getEditableText(element) {
+        const blocks = Array.from(element.children);
+        const hasTextOutside = Array.from(element.childNodes).some(
+            (n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+        if (hasTextOutside || !blocks.some((n) => n.nodeName === "P")) {
+            return element.innerText;
+        }
+        return blocks.map((n) => n.innerText.replace(/\n$/, '')).join("\n");
+    }
+
+    // Editors such as Quill, ProseMirror or Lexical rebuild what is written to their
+    // DOM. Give them the text as a paste, and write it only if nothing takes that.
+    function setEditableText(element, data) {
+        element.focus();
+        // Some put their own cursor back after the focus, so select only then.
+        setTimeout(() => window.getSelection().selectAllChildren(element), 100);
+        // They learn of the selection later.
+        setTimeout(() => {
+            // The page has to make the event: Firefox takes no clipboardData here,
+            // and hides from the page what a content script puts into it.
+            const page = window.wrappedJSObject;
+            const paste = new page.ClipboardEvent('paste', cloneInto({
+                dataType: 'text/plain', data, bubbles: true, cancelable: true
+            }, page));
+            if (element.classList.contains("ProseMirror")) {
+                // It drops the empty lines of plain text.
+                const html = document.createElement("div");
+                for (const line of data.split("\n")) {
+                    const p = html.appendChild(document.createElement("p"));
+                    p.append(line || document.createElement("br"));
+                }
+                paste.clipboardData.setData('text/html', html.innerHTML);
+            }
+            // Some editors take the paste without cancelling it, so also see
+            // whether it has changed anything before writing the text.
+            const before = element.innerHTML;
+            if (!data || element.dispatchEvent(paste)) {
+                setTimeout(() => {
+                    if (element.innerHTML === before) {
+                        element.innerText = data;
+                    }
+                }, 100);
+            }
+        }, 200);
+    }
+
     function updateElementBehindEditor(data) {
         // setEditorText and setValueWithEventDispatched are experimental APIs from Brook Build of Chromium
         // https://brookhong.github.io/2021/04/18/brook-build-of-chromium.html
@@ -9285,7 +9333,7 @@ function createFront(insert, normal, hints, visual, browser) {
                 if (typeof elementBehindEditor.setEditorText === "function") {
                     elementBehindEditor.setEditorText(data);
                 } else {
-                    elementBehindEditor.innerText = data;
+                    setEditableText(elementBehindEditor, data);
                 }
             }
         } else {
@@ -9344,7 +9392,7 @@ function createFront(insert, normal, hints, visual, browser) {
                     content = content.replace(/\u200B/g, "")
 
                 } else {
-                    content = elementBehindEditor.innerText;
+                    content = getEditableText(elementBehindEditor);
                 }
             } else {
                 content = elementBehindEditor.value;
