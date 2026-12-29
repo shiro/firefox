@@ -90,3 +90,83 @@ add_task(async function test_containers() {
   });
   is(await get(), "[]", "It lists none if they are off");
 });
+
+add_task(async function test_blank_pages() {
+  const isClaimed = context =>
+    SpecialPowers.spawn(
+      context,
+      [],
+      () => content.windowGlobalChild.getActor("Surfingkeys").isClaimed
+    );
+  await withFocusedTab("about:blank", async browser => {
+    // The add-on would have the older tab by the time it has the newer one.
+    let page = BrowserTestUtils.addTab(gBrowser, SYNTHETIC_PAGE);
+    await BrowserTestUtils.browserLoaded(page.linkedBrowser);
+    await waitForClaim(page.linkedBrowser);
+    BrowserTestUtils.removeTab(page);
+    ok(!(await isClaimed(browser)), "The add-on isn't in a blank tab");
+    let loaded = BrowserTestUtils.browserLoaded(browser, false, SYNTHETIC_PAGE);
+    BrowserTestUtils.startLoadingURIString(browser, SYNTHETIC_PAGE);
+    await loaded;
+    await waitForClaim(browser);
+    ok(true, "It has the page that is loaded into the tab");
+
+    await SpecialPowers.spawn(browser, [], () => {
+      let frame = content.document.createElement("iframe");
+      content.document.body.append(frame);
+    });
+    await TestUtils.waitForCondition(() => browser.browsingContext.children[0]);
+    let [frame] = browser.browsingContext.children;
+    // In frames, the add-on starts with the first key.
+    await SpecialPowers.spawn(frame, [], () => content.focus());
+    EventUtils.synthesizeKey("KEY_Shift");
+    await TestUtils.waitForCondition(() => isClaimed(frame), "Blank frame");
+    ok(true, "It is in a blank frame of the page");
+
+    let opened = BrowserTestUtils.waitForNewTab(gBrowser, "about:blank");
+    await SpecialPowers.spawn(browser, [], () => {
+      content.open("about:blank");
+    });
+    let tab = await opened;
+    await TestUtils.waitForCondition(
+      () => isClaimed(tab.linkedBrowser),
+      "Blank tab of a page"
+    );
+    ok(true, "It is in a blank tab that belongs to the page");
+    BrowserTestUtils.removeTab(tab);
+  });
+});
+
+add_task(async function test_no_frame_without_use() {
+  await withFocusedTab(SYNTHETIC_PAGE, async browser => {
+    await waitForClaim(browser);
+    // The add-on shows its status after a second.
+    // eslint-disable-next-line mozilla/no-arbitrary-setTimeout
+    await new Promise(resolve => setTimeout(resolve, 1300));
+    is(
+      browser.browsingContext.children.length,
+      0,
+      "A page has no frame of the add-on until there is something to show"
+    );
+  });
+});
+
+add_task(async function test_editable_document() {
+  await withFocusedTab(SYNTHETIC_PAGE, async browser => {
+    await waitForClaim(browser);
+    await SpecialPowers.spawn(browser, [], () => {
+      content.document.designMode = "on";
+      content.getSelection().collapse(content.document.body, 0);
+    });
+    type("ijx");
+    await SpecialPowers.spawn(browser, [], () =>
+      ContentTaskUtils.waitForCondition(() =>
+        content.document.body.textContent.includes("jx")
+      )
+    );
+    ok(
+      browser.isConnected,
+      "After i, keys are typed into an editable document"
+    );
+  });
+});
