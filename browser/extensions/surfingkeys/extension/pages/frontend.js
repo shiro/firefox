@@ -18330,7 +18330,7 @@ function pdfViewerFileUrl() {
     });
     const browserName = (0,_utils_js__WEBPACK_IMPORTED_MODULE_3__.getBrowserName)();
     // Neovim is built for everything but Safari, so the mappings are gated the same
-    // way: offered without pages/neovim_lib.js they open an editor that never loads.
+    // way: offered without pages/neovim_lib.mjs they open an editor that never loads.
     if (!browserName.startsWith("Safari")) {
         imapkey('<Ctrl-Alt-i>', '#15Open neovim for current input', function() {
             openVim(true);
@@ -36090,7 +36090,7 @@ const Front = (function() {
     function renderNvim(message) {
         if (!_neovim) {
             _neovim  = new Promise((resolve, reject) => {
-                import(/* webpackIgnore: true */ './neovim_lib.js').then((nvimlib) => {
+                import(/* webpackIgnore: true */ './neovim_lib.mjs').then((nvimlib) => {
                     nvimlib.default(_nvim).then(({nvim, destroy}) => {
                         function quitNvim() {
                             normal.enter();

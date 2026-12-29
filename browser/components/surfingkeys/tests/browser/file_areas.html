@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- Any copyright is dedicated to the Public Domain.
+     http://creativecommons.org/publicdomain/zero/1.0/ -->
+<meta charset="utf-8">
+<title>Areas</title>
+<style>
+  body { padding-top: 100px; }
+  .area { width: 300px; height: 150px; overflow: auto; }
+  .tall { height: 3000px; width: 1000px; }
+</style>
+<div id="outer" class="area" style="height: 300px">
+  <div id="inner" class="area" style="margin-top: 80px"><div class="tall">Inner</div></div>
+  <div class="tall">Outer</div>
+</div>
+<div id="host"></div>
+<iframe id="frame" width="300" height="150"></iframe>
+<div class="tall">Page</div>
+<script>
+  let root = document.getElementById("host").attachShadow({ mode: "open" });
+  root.innerHTML = `
+    <div id="shadow" style="width: 250px; height: 120px; overflow: auto">
+      <div style="height: 3000px">Shadow</div>
+    </div>`;
+  document.getElementById("frame").src =
+    "https://example.org" + location.pathname.replace("areas", "keys");
+</script>

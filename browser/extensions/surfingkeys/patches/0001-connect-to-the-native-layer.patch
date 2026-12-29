@@ -127,10 +127,10 @@ index 43b2cef..9c712e7 100644
          method: (data !== undefined) ? "POST" : "GET",
          headers,
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..4dcce34 100644
+index 509c280..87466c8 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,263 @@
+@@ -1,3 +1,298 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -147,6 +147,41 @@ index 509c280..4dcce34 100644
 +}
 +
 +/*
++ * The browser offers in return to run its own commands, so that scrolling, tabs and the like
++ * are the same on every page and from its first moment. It only does so for key presses.
++ */
++function runInBrowser(source) {
++    return !!globalThis.surfingkeysRun && globalThis.surfingkeysRun(source, RUNTIME.repeats || 1);
++}
++
++const SCROLL_KEYS = {
++    down: "j", up: "k", left: "h", right: "l", pageDown: "d", pageUp: "e", fullPageDown: "P",
++    fullPageUp: "U", top: "gg", bottom: "G", leftmost: "0", rightmost: "$", byRatio: "%"
++};
++
++function preferBrowserCommands(api) {
++    normal.mappings.getMetas(({ code }) => !code.length).forEach((meta) => {
++        const { code } = meta;
++        const keys = KeyboardUtils.decodeKeystroke(meta.word);
++        meta.code = () => {
++            if (runInBrowser(keys)) {
++                RUNTIME.repeats = 1;
++            } else {
++                code();
++            }
++        };
++    });
++    const { scroll } = normal;
++    api.Normal.scroll = normal.scroll = (type) => {
++        if (runInBrowser(SCROLL_KEYS[type])) {
++            RUNTIME.repeats = 1;
++        } else {
++            scroll(type);
++        }
++    };
++}
++
++/*
 + * What the user's settings change about the keys of the built-in commands, as plain data.
 + * A mapping is described by the default keys with the same code, by ":name" if it came from
 + * api.nativeCommand, or by null if it is code of the user's own, which only runs here.
@@ -160,6 +195,10 @@ index 509c280..4dcce34 100644
 +function nativeCommand(name) {
 +    if (!nativeCommands.has(name)) {
 +        nativeCommands.set(name, () => {
++            if (runInBrowser(":" + name)) {
++                RUNTIME.repeats = 1;
++                return;
++            }
 +            const count = RUNTIME.repeats;
 +            RUNTIME.repeats = 1;
 +            RUNTIME('runNativeCommand', { command: name, count });
@@ -347,6 +386,7 @@ index 509c280..4dcce34 100644
 +document.addEventListener(skEventName("defaultSettingsLoaded"), ({ detail }) => {
 +    const { api } = detail;
 +    normal = detail.normal;
++    preferBrowserCommands(api);
 +    defaultCodes = getCodesByKeys();
 +    defaultKeysByCode = new Map();
 +    for (const [keys, code] of defaultCodes) {
@@ -381,11 +421,6 @@ index 509c280..4dcce34 100644
 +        }
 +    });
 +});
-+
-+if (window !== top) {
-+    // The key listener of a frame is in place from the start and boots the rest.
-+    claimKeys();
-+}
 +
 +start({
 +    usePdfViewer: () => {},

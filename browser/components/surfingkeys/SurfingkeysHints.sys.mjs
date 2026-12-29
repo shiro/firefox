@@ -262,10 +262,11 @@ export class SurfingkeysHints {
    * Finds the elements to label.
    *
    * @param {string} [filter] See HINT_COMMANDS.
+   * @param {Element[]} [targets] The elements, if they are known already.
    * @returns {Promise<number>}
    */
-  async collect(filter) {
-    let targets = this.#findClickable(filter);
+  async collect(filter, targets) {
+    targets ??= this.#findClickable(filter);
     if (this.#window.browsingContext.parent) {
       targets = await this.#filterVisibleInTab(targets);
     }
@@ -447,6 +448,10 @@ export class SurfingkeysHints {
       typed.textContent = prefix;
       node.replaceChildren(typed, text.slice(prefix.length));
     }
+  }
+
+  getTarget(index) {
+    return this.#targets[index];
   }
 
   activate(index, action) {

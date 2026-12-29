@@ -9,11 +9,13 @@ import {
   EXTERNAL_ADDON_IDS,
   HINT_COMMANDS,
   KeySequence,
+  RUN_VARIABLE,
   SCROLL_COMMANDS,
   buildKeymap,
-  clampCount,
+  isAddonCommand,
   isPageCommand,
   keyFromEvent,
+  resolveSource,
   sanitizeConfig,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 
@@ -21,6 +23,8 @@ const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
   ExtensionContent: "resource://gre/modules/ExtensionContent.sys.mjs",
+  SurfingkeysScroller:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysScroll.sys.mjs",
   SurfingkeysHints:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   focusInput:
@@ -28,8 +32,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   followLink:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   isEditable:
-    "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
-  iterateElements:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
 });
 
@@ -62,6 +64,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #restore = null;
   #options = null;
   #scroller = null;
+  #sandbox = null;
   #sequence = null;
   #sequenceGeneration = -1;
 
@@ -70,14 +73,45 @@ export class SurfingkeysChild extends JSWindowActorChild {
    * document.
    */
   get isClaimed() {
+    return !!this.#getClaimedSandbox();
+  }
+
+  #getClaimedSandbox() {
     let context = lazy.ExtensionContent.getContextByExtensionId(
       ADDON_ID,
       this.contentWindow
     );
-    return (
-      !!context?.active &&
+    return context?.active &&
       Cu.waiveXrays(context.sandbox)[CLAIM_VARIABLE] === true
-    );
+      ? context.sandbox
+      : null;
+  }
+
+  // Lets the add-on run a command here instead of doing the same in its own way.
+  #offerCommands(sandbox) {
+    if (this.#sandbox != sandbox) {
+      this.#sandbox = sandbox;
+      Cu.exportFunction(
+        (source, count) => this.#runForAddon(source, count),
+        sandbox,
+        { defineAs: RUN_VARIABLE }
+      );
+    }
+  }
+
+  /**
+   * @param {string} source What the add-on has matched, see resolveSource.
+   * @param {number} count
+   * @returns {boolean} False if the add-on has to do it.
+   */
+  #runForAddon(source, count) {
+    let command = typeof source == "string" ? resolveSource(source) : null;
+    let isDefaultKey = command && !source.startsWith(":");
+    if (!command || (isDefaultKey && isAddonCommand(command))) {
+      return false;
+    }
+    this.#start({ command, count });
+    return true;
   }
 
   /**
@@ -106,13 +140,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
     let attempt = () => {
       // Read first: a page that completes during the attempt gets another one.
       let isComplete = this.document.readyState == "complete";
-      let scroller = this.#getScroller();
-      scroller?.scrollTo({
-        left: position.scrollLeft,
-        top: position.scrollTop,
-        behavior: "instant",
-      });
-      let { scrollLeft, scrollTop } = scroller ?? this.document.documentElement;
+      this.scroller.position = position;
+      let { scrollLeft, scrollTop } = this.scroller.position;
       if (
         isComplete ||
         (Math.abs(scrollLeft - position.scrollLeft) <= 1 &&
@@ -145,9 +174,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.#run(data);
         break;
       case "GetScrollPosition": {
-        let scroller = this.#getScroller() ?? this.document.documentElement;
-        let { scrollLeft, scrollTop } = scroller;
-        return { scrollLeft, scrollTop };
+        return this.scroller.position;
       }
       case "SetScrollPosition":
         this.#restorePosition(data);
@@ -161,7 +188,10 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.#hints = new lazy.SurfingkeysHints(this.contentWindow, () =>
           this.#cancelHints()
         );
-        return this.#hints.collect(data.filter);
+        return this.#hints.collect(
+          data.filter,
+          data.filter == "scrollAreas" ? this.scroller.getAreas() : null
+        );
       case "ShowHints":
         this.#hints?.show(data.labels);
         break;
@@ -173,8 +203,26 @@ export class SurfingkeysChild extends JSWindowActorChild {
         if (!data.isMultiple) {
           this.#endHints();
         }
-        hints?.activate(data.index, data.action);
+        if (data.action == "scrollArea") {
+          this.contentWindow.focus();
+          this.scroller.choose(hints.getTarget(data.index));
+        } else {
+          hints?.activate(data.index, data.action);
+        }
         break;
+      }
+      case "FocusFrame": {
+        let { innerWidth, innerHeight } = this.contentWindow;
+        if (
+          innerWidth <= 16 ||
+          innerHeight <= 16 ||
+          this.document.nodePrincipal.addonId
+        ) {
+          return false;
+        }
+        this.contentWindow.focus();
+        this.scroller.highlight();
+        return true;
       }
       case "HideHints":
         this.#isCancelling = false;
@@ -250,8 +298,12 @@ export class SurfingkeysChild extends JSWindowActorChild {
     if (!result.command) {
       return;
     }
+    this.#start(result);
+  }
+
+  #start(result) {
     if (isPageCommand(result.command)) {
-      this.#run(result, event.repeat);
+      this.#run(result);
       return;
     }
     // Hint labels can only be typed once the parent has collected the elements,
@@ -260,14 +312,25 @@ export class SurfingkeysChild extends JSWindowActorChild {
     this.sendAsyncMessage("Command", result);
   }
 
-  #run({ command, count }, isRepeat) {
+  get scroller() {
+    this.#scroller ??= new lazy.SurfingkeysScroller(this.contentWindow);
+    return this.#scroller;
+  }
+
+  #run({ command, count }) {
+    this.#getSequence();
     if (Object.hasOwn(SCROLL_COMMANDS, command)) {
-      this.#scroll(command, count, isRepeat);
+      this.scroller.scroll(command, count, this.#options);
       return;
     }
-    this.#getSequence();
     let { previousPage, nextPage } = this.#options;
     switch (command) {
+      case "nextScrollArea":
+        this.scroller.chooseNext();
+        break;
+      case "resetScrollArea":
+        this.scroller.reset();
+        break;
       case "focusInput":
         lazy.focusInput(this.contentWindow);
         break;
@@ -314,7 +377,9 @@ export class SurfingkeysChild extends JSWindowActorChild {
 
   #isHandledByAddon() {
     let { nodePrincipal, documentURIObject } = this.document;
-    if (this.isClaimed) {
+    let sandbox = this.#getClaimedSandbox();
+    if (sandbox) {
+      this.#offerCommands(sandbox);
       return true;
     }
     // Dialogs of the browser itself, such as those in about:preferences.
@@ -376,93 +441,5 @@ export class SurfingkeysChild extends JSWindowActorChild {
     this.#hints?.destroy();
     this.#hints = null;
     this.#isHinting = false;
-  }
-
-  #scroll(command, count, isRepeat = false) {
-    this.#getSequence();
-    let { scrollStepSize, smoothScroll } = this.#options;
-    let { lines, pages, isHorizontal, isRatio } = SCROLL_COMMANDS[command];
-    let scroller = this.#getScroller(isHorizontal);
-    if (!scroller) {
-      return;
-    }
-    let isRoot = scroller == this.document.scrollingElement;
-    let page = isRoot ? this.contentWindow.innerHeight : scroller.clientHeight;
-    let distance =
-      clampCount(count) * (lines ? lines * scrollStepSize : pages * page);
-    let position = isHorizontal ? "scrollLeft" : "scrollTop";
-    if (isRatio) {
-      distance =
-        (clampCount(count) / 100) * scroller.scrollTopMax - scroller.scrollTop;
-    }
-    let target = Math.min(
-      Math.max(scroller[position] + distance, scroller[`${position}Min`]),
-      scroller[`${position}Max`]
-    );
-    // Smooth scrolling can't keep up with a key that is held down.
-    let behavior =
-      isRepeat ||
-      !smoothScroll ||
-      !Services.prefs.getBoolPref("general.smoothScroll", true)
-        ? "instant"
-        : "smooth";
-    scroller.scrollTo({ [isHorizontal ? "left" : "top"]: target, behavior });
-  }
-
-  #canScroll(element, isHorizontal) {
-    let range = isHorizontal
-      ? element.scrollLeftMax - element.scrollLeftMin
-      : element.scrollTopMax - element.scrollTopMin;
-    if (!range) {
-      return false;
-    }
-    let style = this.contentWindow.getComputedStyle(element);
-    let overflow = isHorizontal ? style.overflowX : style.overflowY;
-    return element == this.document.scrollingElement
-      ? !["hidden", "clip"].includes(overflow)
-      : ["auto", "scroll"].includes(overflow);
-  }
-
-  /**
-   * Finds what to scroll: an ancestor of the focused element, the document, or
-   * the largest scrollable element.
-   *
-   * @param {boolean} [isHorizontal]
-   * @returns {?Element}
-   */
-  #getScroller(isHorizontal) {
-    let { document } = this;
-    let element = Services.focus.focusedElement;
-    if (element?.ownerDocument != document) {
-      element = null;
-    }
-    for (; element; element = element.flattenedTreeParentNode) {
-      if (
-        Element.isInstance(element) &&
-        this.#canScroll(element, isHorizontal)
-      ) {
-        return element;
-      }
-    }
-    let root = document.scrollingElement;
-    if (root && this.#canScroll(root, isHorizontal)) {
-      return root;
-    }
-    let scroller = this.#scroller?.deref();
-    if (scroller?.isConnected && this.#canScroll(scroller, isHorizontal)) {
-      return scroller;
-    }
-    let largestArea = 0;
-    scroller = null;
-    for (let candidate of lazy.iterateElements(document)) {
-      let { clientWidth, clientHeight } = candidate;
-      let area = clientWidth * clientHeight;
-      if (area > largestArea && this.#canScroll(candidate, isHorizontal)) {
-        largestArea = area;
-        scroller = candidate;
-      }
-    }
-    this.#scroller = scroller && new WeakRef(scroller);
-    return scroller;
   }
 }
