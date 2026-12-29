@@ -484,7 +484,8 @@ export const Surfingkeys = {
   },
 
   _onAddonChange(addon) {
-    if (EXTERNAL_ADDON_IDS.includes(addon.id)) {
+    // The built-in one can be installed after the first check.
+    if (addon.id == ADDON_ID || EXTERNAL_ADDON_IDS.includes(addon.id)) {
       this._yieldToExternalAddon().catch(console.error);
     }
   },
@@ -496,14 +497,13 @@ export const Surfingkeys = {
   async _yieldToExternalAddon() {
     let addons = await lazy.AddonManager.getAddonsByIDs(EXTERNAL_ADDON_IDS);
     let isSuperseded = addons.some(addon => addon?.isActive);
-    if (isSuperseded == Services.prefs.getBoolPref(SUPERSEDED_PREF, false)) {
-      return;
-    }
     let addon = await lazy.AddonManager.getAddonByID(ADDON_ID);
     if (isSuperseded) {
       Services.prefs.setBoolPref(SUPERSEDED_PREF, true);
-      await addon?.disable({ allowSystemAddons: true });
-    } else {
+      if (addon && !addon.userDisabled) {
+        await addon.disable({ allowSystemAddons: true });
+      }
+    } else if (Services.prefs.getBoolPref(SUPERSEDED_PREF, false)) {
       Services.prefs.clearUserPref(SUPERSEDED_PREF);
       await addon?.enable({ allowSystemAddons: true });
     }
