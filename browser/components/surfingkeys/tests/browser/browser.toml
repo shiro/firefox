@@ -26,4 +26,6 @@ support-files = [
 
 ["browser_surfingkeys_urlbar.js"]
 
+["browser_surfingkeys_urlbar_editor.js"]
+
 ["browser_surfingkeys_urlbar_keys.js"]

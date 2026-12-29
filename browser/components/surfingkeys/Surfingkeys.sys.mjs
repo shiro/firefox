@@ -589,6 +589,18 @@ export const Surfingkeys = {
     return lazy.useURLBar && this.runInTab(tab, command);
   },
 
+  // For the page of the add-on that edits the text of the URL bar.
+  getEditedText() {
+    return {
+      text: lazy.SurfingkeysUrlbar.editedText,
+      vimMap: this.config.vimMap,
+    };
+  },
+
+  finishEditing(text) {
+    lazy.SurfingkeysUrlbar.finishEditing(text);
+  },
+
   /**
    * Checks that a message from a content process follows a real key press in
    * the selected tab of a focused window, and uses up that key press.

@@ -2,11 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ADDON_ID } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { UrlbarProvider } from "moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs";
 
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  PanelPopup: "resource:///modules/ExtensionPopups.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   SessionStore:
     "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
@@ -103,6 +105,9 @@ async function getEngine({ name, url }) {
   );
 }
 
+// Opens the Vim editor, unless the user has mapped it to something else.
+const EDIT_KEY = "<Ctrl-i>";
+
 // What the keys of the omnibar in Surfingkeys do. Cmap refers to them.
 const KEY_ACTIONS = {
   "<Tab>": bar => bar.view.selectBy(1),
@@ -115,6 +120,7 @@ const KEY_ACTIONS = {
 
 export const SurfingkeysUrlbar = {
   _isRegistered: false,
+  _editor: null,
 
   /**
    * Opens the URL bar.
@@ -179,11 +185,78 @@ export const SurfingkeysUrlbar = {
       win.gBrowser.selectedBrowser.focus();
       return true;
     }
-    let action = Object.hasOwn(urlbarKeys, key) && urlbarKeys[key];
+    let action = Object.hasOwn(urlbarKeys, key) ? urlbarKeys[key] : null;
+    if ((action ?? key) == EDIT_KEY) {
+      this._openEditor(win).catch(console.error);
+      return true;
+    }
     if (!action || !gURLBar.view.isOpen) {
       return false;
     }
     KEY_ACTIONS[action]?.(gURLBar);
     return Object.hasOwn(KEY_ACTIONS, action);
+  },
+
+  // Edits the text of the URL bar with Vim keys, in a page of the add-on. The page is
+  // in a panel of the browser, so that web pages never get the text.
+  async _openEditor(win) {
+    let { extension } = WebExtensionPolicy.getByID(ADDON_ID) ?? {};
+    if (!extension || this._editor) {
+      return;
+    }
+    let { gURLBar } = win;
+    let popup = new lazy.PanelPopup(
+      extension,
+      win.document,
+      extension.baseURI.resolve("native-pages/urlbar-editor.html"),
+      false
+    );
+    let editor = {
+      popup,
+      win,
+      text: gURLBar.untrimmedValue,
+      searchMode: gURLBar.searchMode,
+    };
+    this._editor = editor;
+    // Leaves Escape to the editor.
+    popup.panel.setAttribute("ignorekeys", "true");
+    popup.panel.addEventListener("popuphidden", () => {
+      if (this._editor == editor) {
+        this._editor = null;
+      }
+    });
+    await popup.contentReady;
+    if (popup.destroyed) {
+      this._editor = null;
+      return;
+    }
+    gURLBar.view.close();
+    // The page has asked for the focus before it could get any.
+    popup.panel.addEventListener("popupshown", () => popup.browser.focus(), {
+      once: true,
+    });
+    popup.panel.openPopup(gURLBar, "bottomleft topleft");
+  },
+
+  get editedText() {
+    return this._editor?.text ?? "";
+  },
+
+  /**
+   * Closes the editor and continues in the URL bar.
+   *
+   * @param {string} [text] The old text is kept without one.
+   */
+  finishEditing(text) {
+    if (!this._editor) {
+      return;
+    }
+    let { popup, searchMode, text: oldText, win } = this._editor;
+    this._editor = null;
+    popup.closePopup();
+    if (searchMode) {
+      win.gURLBar.searchMode = searchMode;
+    }
+    win.gURLBar.search(text ?? oldText);
   },
 };
