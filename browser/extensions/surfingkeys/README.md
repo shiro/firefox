@@ -48,3 +48,6 @@ If a patch no longer applies, fix it in a checkout and write it back with
 
 `patches/0002-keep-the-lines-of-rich-editors.patch` keeps the Vim editor from adding
 empty lines in rich inputs such as the one of Slack.
+
+`patches/0003-let-the-browser-show-the-hints.patch` hands the elements of `Hints.create`
+to the browser, which draws the labels and takes their keys.

@@ -4,16 +4,20 @@
 
 import {
   ADDON_ID,
+  ALLOW_FOCUS_VARIABLE,
   CLAIM_VARIABLE,
   CONFIG_SHARED_DATA,
   EXTERNAL_ADDON_IDS,
-  HINT_COMMANDS,
+  GIVEN_HINTS_COMMAND,
+  GIVEN_MULTIPLE_HINTS_COMMAND,
+  HINT_VARIABLE,
   KeySequence,
   PROMPT_COMMANDS,
   RUN_VARIABLE,
   SCROLL_SHARED_DATA,
   buildKeymap,
   buildVisualKeymap,
+  getHintOptions,
   getVisualKey,
   isAddonCommand,
   isPageCommand,
@@ -53,6 +57,10 @@ const MAX_TEXT_LENGTH = 2000;
 const PROMPT_MS = 500;
 // How often to try again to scroll a page that is still too short.
 const RESTORE_MS = 50;
+// How often to look whether scrolling has ended, to label what is there then.
+const SETTLE_MS = 50;
+// For how long the add-on can show hints after a key press.
+const HINT_MS = 1000;
 const RESTORE_CANCEL_EVENTS = ["keydown", "mousedown", "wheel", "touchstart"];
 
 // The last command that a document of this process ran by itself.
@@ -71,6 +79,10 @@ sharedData.addEventListener("change", event => {
  */
 export class SurfingkeysChild extends JSWindowActorChild {
   #consumed = new Set();
+  // What the add-on wants hints for, see #hintForAddon.
+  #given = null;
+  // The field that had the focus when hints were started from there.
+  #hintField = null;
   #hints = null;
   // Between leaving hints here and the parent confirming it.
   #isCancelling = false;
@@ -79,6 +91,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #keptField = null;
   // The key that is down.
   #key = null;
+  #keymap = null;
+  #lastKey = { target: null, time: 0 };
   #prompt = 0;
   // Until when keys belong to what the parent is opening, see PROMPT_COMMANDS.
   #promptDeadline = 0;
@@ -88,6 +102,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #sandbox = null;
   #sequence = null;
   #sequenceGeneration = -1;
+  #settleTimer = null;
   #visual = null;
   #visualSequence = null;
 
@@ -119,6 +134,12 @@ export class SurfingkeysChild extends JSWindowActorChild {
         sandbox,
         { defineAs: RUN_VARIABLE }
       );
+      Cu.exportFunction(
+        (find, choose, isMultiple) =>
+          this.#hintForAddon(find, choose, isMultiple),
+        sandbox,
+        { defineAs: HINT_VARIABLE }
+      );
     }
   }
 
@@ -133,8 +154,50 @@ export class SurfingkeysChild extends JSWindowActorChild {
     if (!command || (isDefaultKey && isAddonCommand(command))) {
       return false;
     }
+    if (getHintOptions(command) && !this.#hasRecentKey) {
+      return false;
+    }
     this.#start({ command, count });
     return true;
+  }
+
+  // The parent only starts hints after a key press.
+  get #hasRecentKey() {
+    return this.#lastKey.time > Date.now() - HINT_MS;
+  }
+
+  /**
+   * Shows hints for the add-on, on what it has found itself.
+   *
+   * @param {() => (Element|Range)[]} find Called again after scrolling.
+   * @param {(index: number, isShifted: boolean) => void} choose
+   * @param {boolean} isMultiple
+   * @returns {boolean} False if the add-on has to do it.
+   */
+  #hintForAddon(find, choose, isMultiple) {
+    if (!this.#hasRecentKey) {
+      return false;
+    }
+    this.#given = { choose, find, targets: [] };
+    this.#start({
+      command: isMultiple ? GIVEN_MULTIPLE_HINTS_COMMAND : GIVEN_HINTS_COMMAND,
+      count: 1,
+    });
+    return true;
+  }
+
+  #findGiven() {
+    if (!this.#given) {
+      return [];
+    }
+    // The array is one of the add-on, but what is in it is seen as usual.
+    this.#given.targets = Array.from(
+      Cu.waiveXrays(this.#given.find()),
+      target => Cu.unwaiveXrays(target)
+    );
+    return this.#given.targets.filter(
+      target => Element.isInstance(target) || target?.startContainer
+    );
   }
 
   /**
@@ -213,13 +276,18 @@ export class SurfingkeysChild extends JSWindowActorChild {
           return 0;
         }
         this.#isHinting = true;
-        this.#hints?.destroy();
-        this.#hints = new lazy.SurfingkeysHints(this.contentWindow, () =>
-          this.#cancelHints()
-        );
+        if (!data.isRefresh || !this.#hints) {
+          this.#hints?.destroy();
+          this.#hints = new lazy.SurfingkeysHints(this.contentWindow, () =>
+            this.#cancelHints()
+          );
+        }
         return this.#hints.collect(data.filter, this.#getTargets(data.filter));
       case "ShowHints":
         this.#hints?.show(data.labels, data.first);
+        break;
+      case "PeekHints":
+        this.#hints?.peek(data.isPeeking);
         break;
       case "FilterHints":
         this.#hints?.filter(data.prefix);
@@ -281,6 +349,9 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
     if (event.type == "keyup") {
       this.#scroller?.release(event.code);
+      if (event.code == "Space" && this.#isHinting) {
+        this.sendAsyncMessage("PeekHints", { isPeeking: false });
+      }
       if (this.#key?.code == event.code) {
         this.#key = null;
       }
@@ -293,6 +364,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
       code: event.code,
       repeat: event.repeat || this.#key?.code == event.code,
     };
+    this.#lastKey = { target: event.composedTarget, time: Date.now() };
 
     let sequence = this.#getSequence();
     if (this.#isPassingThrough) {
@@ -313,7 +385,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
       return;
     }
     let key = keyFromEvent(event);
-    if (this.#isTyping(event)) {
+    if (this.#isTyping(event) && !this.#isHintingFrom(event)) {
       if (sequence.typed) {
         this.sendAsyncMessage("Typed", { typed: "" });
       }
@@ -340,7 +412,11 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.#cancelHints();
       } else {
         this.#consumeKeyDown(event);
-        this.sendAsyncMessage("HintKey", { key });
+        if (key == "<Space>") {
+          this.sendAsyncMessage("PeekHints", { isPeeking: true });
+        } else if (!this.#scrollDuringHints(key)) {
+          this.sendAsyncMessage("HintKey", { key });
+        }
       }
       return;
     }
@@ -365,6 +441,39 @@ export class SurfingkeysChild extends JSWindowActorChild {
       return;
     }
     this.#start(result);
+  }
+
+  // Hints can be started from a field, by a key of the user's for insert mode.
+  #isHintingFrom({ composedTarget, isComposing }) {
+    return this.#isHinting && !isComposing && composedTarget == this.#hintField;
+  }
+
+  // As in Surfingkeys: keys that are in no label still scroll.
+  #scrollDuringHints(key) {
+    let command = this.#keymap[key];
+    if (
+      !isScrollCommand(command) ||
+      command == "scrollToPercentage" ||
+      this.#options.hintCharacters.includes(key.toLowerCase()) ||
+      this.#isScrollingBrowser
+    ) {
+      return false;
+    }
+    this.scroller.scroll(command, 1, this.#options, this.#key);
+    let window = this.contentWindow;
+    let last = null;
+    window.clearInterval(this.#settleTimer);
+    this.#settleTimer = window.setInterval(() => {
+      let position = JSON.stringify(this.scroller.position);
+      if (position == last && !this.#key) {
+        window.clearInterval(this.#settleTimer);
+        if (this.#isHinting) {
+          this.sendAsyncMessage("RefreshHints");
+        }
+      }
+      last = position;
+    }, SETTLE_MS);
+    return true;
   }
 
   /**
@@ -432,7 +541,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
     // Hint labels can only be typed once the parent has collected the elements,
     // but the keys belong to them from here on.
-    this.#isHinting = Object.hasOwn(HINT_COMMANDS, command);
+    this.#isHinting = !!getHintOptions(command);
+    this.#hintField = this.#lastKey.target;
     if (PROMPT_COMMANDS.has(command)) {
       this.#promptDeadline = Date.now() + PROMPT_MS;
       result.prompt = ++this.#prompt;
@@ -484,11 +594,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
         return this.scroller.getAreas();
       case "words":
         return this.visual.getAnchors();
+      case "given":
+        return this.#findGiven();
     }
     return null;
   }
 
-  #activateHint(hints, { index, action }) {
+  #activateHint(hints, { index, action, isShifted }) {
     let target = hints?.getTarget(index);
     switch (target && action) {
       case "scrollArea":
@@ -500,6 +612,9 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.contentWindow.focus();
         this.visual.enter(target, action == "select");
         break;
+      case "given":
+        this.#given.choose(this.#given.targets.indexOf(target), isShifted);
+        break;
       case "container":
         this.sendAsyncMessage("OpenLink", { url: target.href });
         break;
@@ -509,6 +624,12 @@ export class SurfingkeysChild extends JSWindowActorChild {
         });
         break;
       default:
+        if (lazy.isEditable(target)) {
+          let sandbox = this.#getClaimedSandbox();
+          if (sandbox) {
+            Cu.waiveXrays(sandbox)[ALLOW_FOCUS_VARIABLE]?.();
+          }
+        }
         hints?.activate(index, action);
     }
   }
@@ -558,10 +679,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
     if (this.#sequenceGeneration != gGeneration) {
       let config = sharedData.get(CONFIG_SHARED_DATA) ?? sanitizeConfig(null);
       this.#options = config.options;
-      this.#sequence = new KeySequence(
-        buildKeymap(config, this.document.documentURI),
-        config.options
-      );
+      this.#keymap = buildKeymap(config, this.document.documentURI);
+      this.#sequence = new KeySequence(this.#keymap, config.options);
       this.#visualSequence = new KeySequence(
         buildVisualKeymap(config),
         config.options

@@ -184,6 +184,11 @@ export class WindowHints {
     }
   }
 
+  // See HintSession.
+  peek(isPeeking) {
+    this.#frames.forEach(({ hints }) => hints.peek(isPeeking));
+  }
+
   // The labels go first, so that they don't see the click.
   #finish(index) {
     let target = this.#targets[index];

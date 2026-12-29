@@ -18,6 +18,13 @@ export const CLAIM_VARIABLE = "surfingkeysHandlesKeys";
 // Set there in return: a function that runs commands in SurfingkeysChild.
 export const RUN_VARIABLE = "surfingkeysRun";
 
+// The same for hints on what the add-on or the user's settings have found.
+export const HINT_VARIABLE = "surfingkeysHint";
+
+// Set there by the content script, which else takes the focus away from a field
+// that it has not focused itself.
+export const ALLOW_FOCUS_VARIABLE = "surfingkeysAllowFocus";
+
 export const CONFIG_SHARED_DATA = "Surfingkeys:Config";
 
 // The ids of the tabs whose scroll keys are for an area of the browser.
@@ -38,6 +45,7 @@ const ESCAPE = "escape";
 const DEFAULT_OPTIONS = Object.freeze({
   digitForRepeat: true,
   hintCharacters: "asdfgqwertzxcvb",
+  hintShiftNonActive: false,
   scrollFriction: 0,
   scrollStepSize: 70,
   smoothScroll: true,
@@ -99,6 +107,26 @@ export const HINT_COMMANDS = Object.freeze({
   copyText: { action: "copyText", filter: "words" },
   inspectElement: { action: "inspect", filter: "elements" },
 });
+
+// The same for what the add-on names, see HINT_VARIABLE. These have no name for
+// the user.
+export const GIVEN_HINTS = Object.freeze({ action: "given", filter: "given" });
+export const GIVEN_HINTS_COMMAND = "hintGiven";
+export const GIVEN_MULTIPLE_HINTS_COMMAND = "hintGivenMultiple";
+
+/**
+ * @param {string} command
+ * @returns {?object} As in HINT_COMMANDS.
+ */
+export function getHintOptions(command) {
+  switch (command) {
+    case GIVEN_HINTS_COMMAND:
+      return GIVEN_HINTS;
+    case GIVEN_MULTIPLE_HINTS_COMMAND:
+      return { ...GIVEN_HINTS, isMultiple: true };
+  }
+  return Object.hasOwn(HINT_COMMANDS, command) ? HINT_COMMANDS[command] : null;
+}
 
 export const WINDOW_COMMANDS = new Set([
   "previousTab",
@@ -202,22 +230,10 @@ export const WINDOW_COMMANDS = new Set([
  */
 const ADDON_COMMANDS = new Set([
   "closeTab",
-  "hintCurrentTab",
-  "hintNewTab",
-  "hintBackgroundTab",
-  "hintMultiple",
-  "hintImagesAndButtons",
-  "hintTextFields",
-  "hintCopyLink",
-  "hintHover",
   "visualMode",
   "visualModeAndSelect",
   "restoreVisual",
   "searchWord",
-  "copyText",
-  "copyLinks",
-  "copyTexts",
-  "copyColumn",
   "repeat",
   "translateText",
   "focusInput",
@@ -1158,6 +1174,7 @@ export function sanitizeConfig(config) {
   }
   for (let name of [
     "digitForRepeat",
+    "hintShiftNonActive",
     "smoothScroll",
     "caseSensitive",
     "smartCase",
