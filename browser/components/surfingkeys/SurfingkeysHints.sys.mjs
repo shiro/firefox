@@ -3,11 +3,18 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+import {
+  clamp,
+  intersect,
+  placeLabels,
+} from "moz-src:///browser/components/surfingkeys/SurfingkeysLabels.sys.mjs";
 
 const XUL_NS = "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul";
 
 const MAX_HINTS = 2000;
 const MIN_SIZE = 4;
+// How far a label may be from its element to make space for others.
+const MAX_SHIFT = 48;
 const VISIBILITY_TIMEOUT_MS = 200;
 
 // From isElementClickable in Surfingkeys, plus the XUL controls of about: pages.
@@ -570,6 +577,10 @@ export class SurfingkeysHints {
       root.append(node);
       return label;
     });
+    for (let label of this.#labels) {
+      let { width, height } = label.node.getBoundingClientRect();
+      Object.assign(label, { width, height });
+    }
     this.#place();
     for (let type of LISTENED_EVENTS) {
       this.#window.addEventListener(type, this, LISTENER_OPTIONS);
@@ -588,32 +599,40 @@ export class SurfingkeysHints {
     }
   }
 
+  #getWantedPlace({ target, width, height }, bounds) {
+    let box = getRect(target);
+    let left = clamp(box.left, bounds.left, bounds.right - width);
+    let top = clamp(box.top, bounds.top, bounds.bottom - height);
+    let near = {
+      left: left - MAX_SHIFT,
+      top: top - MAX_SHIFT,
+      right: left + width + MAX_SHIFT,
+      bottom: top + height + MAX_SHIFT,
+    };
+    return { box, left, top, limits: intersect(near, bounds) };
+  }
+
   #place() {
     let bounds = this.#bounds;
     let origin = this.#panel
       ? this.#content.getBoundingClientRect()
       : { left: 0, top: 0 };
-    let taken = new Set();
-    for (let { node, target } of this.#labels) {
-      let rect = getRect(target);
-      let isVisible =
-        rect.bottom > bounds.top &&
-        rect.right > bounds.left &&
-        rect.top < bounds.bottom &&
-        rect.left < bounds.right;
-      node.style.display = isVisible ? "" : "none";
-      let left = Math.round(
-        Math.min(Math.max(rect.left, bounds.left), bounds.right - 24)
-      );
-      let top = Math.round(
-        Math.min(Math.max(rect.top, bounds.top), bounds.bottom - 14)
-      );
-      while (isVisible && taken.has(`${left},${top}`)) {
-        left += 12;
-      }
-      taken.add(`${left},${top}`);
-      node.style.left = `${left - origin.left}px`;
-      node.style.top = `${top - origin.top}px`;
+    let shown = [];
+    let hidden = [];
+    for (let label of this.#labels) {
+      let place = this.#getWantedPlace(label, bounds);
+      let { left, top, right, bottom } = intersect(place.box, bounds);
+      let isVisible = left < right && top < bottom;
+      (isVisible ? shown : hidden).push({ ...label, ...place });
+    }
+    let places = placeLabels(shown);
+    shown.forEach(({ node }, index) => {
+      node.style.display = "";
+      node.style.left = `${places[index].left - origin.left}px`;
+      node.style.top = `${places[index].top - origin.top}px`;
+    });
+    for (let { node } of hidden) {
+      node.style.display = "none";
     }
   }
 
