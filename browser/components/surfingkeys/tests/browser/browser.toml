@@ -12,6 +12,8 @@ support-files = [
 ["browser_surfingkeys_areas.js"]
 support-files = ["file_areas.html"]
 
+["browser_surfingkeys_browser_hints.js"]
+
 ["browser_surfingkeys_commands.js"]
 
 ["browser_surfingkeys_config.js"]

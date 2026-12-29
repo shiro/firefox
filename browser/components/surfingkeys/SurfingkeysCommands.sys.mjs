@@ -265,6 +265,11 @@ export const COMMANDS = {
   openHistory: win => win.PlacesCommandHook.showPlacesOrganizer("History"),
   openNetworking: win => openPage(win, "about:networking"),
   showHelp: win => lazy.SurfingkeysHelp.open(win),
+  hintBrowser: (win, count, prompt) =>
+    Surfingkeys.startBrowserHints(win, prompt),
+  hintBrowserScrollArea: (win, count, prompt) =>
+    Surfingkeys.startBrowserHints(win, prompt, true),
+  resetBrowserScrollArea: win => Surfingkeys.resetBrowserScroll(win),
   toggleDevTools(win) {
     if (!lazy.DevToolsShim.isEnabled()) {
       return;
@@ -305,6 +310,9 @@ export const DESCRIPTIONS = {
   passThrough: "Leave all keys to the page until Escape",
   passThroughOnce: "Leave all keys to the page for a second",
   hintCurrentTab: "Click with hints",
+  hintBrowser: "Click a control of the browser window with hints",
+  hintBrowserScrollArea: "Choose an area of the browser window to scroll",
+  resetBrowserScrollArea: "Scroll the first area of the browser window again",
   hintNewTab: "Open a link in a new tab",
   hintBackgroundTab: "Open a link in a background tab",
   hintMultiple: "Open several links in background tabs",

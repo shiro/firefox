@@ -23,6 +23,7 @@ MOZ_SRC_FILES += [
     "SurfingkeysText.sys.mjs",
     "SurfingkeysUrlbar.sys.mjs",
     "SurfingkeysVisual.sys.mjs",
+    "SurfingkeysWindowHints.sys.mjs",
 ]
 
 JAR_MANIFESTS += ["jar.mn"]

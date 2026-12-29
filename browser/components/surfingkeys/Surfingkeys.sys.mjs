@@ -9,6 +9,8 @@ import {
   HINT_COMMANDS,
   KEY_ARGUMENT_COMMANDS,
   KeySequence,
+  PROMPT_COMMANDS,
+  SCROLL_SHARED_DATA,
   SEARCH_COMMANDS,
   WINDOW_COMMANDS,
   buildKeymap,
@@ -16,6 +18,7 @@ import {
   isCommand,
   isKeyArgument,
   isPageCommand,
+  isScrollCommand,
   keyFromEvent,
   sanitizeConfig,
   sanitizeHelpRows,
@@ -27,6 +30,8 @@ const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
+  BrowserHints:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysWindowHints.sys.mjs",
   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
   HiddenBrowserManager: "resource://gre/modules/HiddenFrame.sys.mjs",
   HintSession:
@@ -34,6 +39,17 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   COMMANDS:
     "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
+  getOpenPanels:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysWindowHints.sys.mjs",
+  getFirstScrollArea:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysWindowHints.sys.mjs",
+  getPopupBrowser:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysWindowHints.sys.mjs",
+  isEditable:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
+  getContext:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysFind.sys.mjs",
+  send: "moz-src:///browser/components/surfingkeys/SurfingkeysFind.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   SurfingkeysDevtools:
     "moz-src:///browser/components/surfingkeys/SurfingkeysDevtools.sys.mjs",
@@ -41,6 +57,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysEngines.sys.mjs",
   SurfingkeysHelp:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHelp.sys.mjs",
+  SurfingkeysScroller:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysScroll.sys.mjs",
   SurfingkeysUrlbar:
     "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
 });
@@ -57,6 +75,13 @@ const MAX_TEXT_LENGTH = 2000;
 const MAX_LINKS = 1000;
 const SUPERSEDED_PREF = "browser.surfingkeys.addonSuperseded";
 const PASS_THROUGH_MS = 1000;
+const SENT_KEY_MS = 1000;
+
+const BROWSER_COMMANDS = new Set([
+  "hintBrowser",
+  "hintBrowserScrollArea",
+  "resetBrowserScrollArea",
+]);
 
 XPCOMUtils.defineLazyPreferenceGetter(
   lazy,
@@ -154,6 +179,19 @@ class WindowKeys {
   // How many key presses each browser may still turn into commands.
   #credits = new WeakMap();
   #consumed = new Set();
+  // The code of the key that is down.
+  #down = null;
+  #hints = null;
+  // For the keys that work while a panel has the focus.
+  #panelSequence = null;
+  // The document of an add-on's popup that has hints.
+  #popupBrowser = null;
+  // What the scroll keys are for, if not for the page: an area of the window or
+  // the document of an add-on's popup.
+  #scroller = null;
+  #scrolledPopup = null;
+  // The last keys that went to a page, see typeHint.
+  #sent = [];
   #sequence = null;
   #status = "";
   // Follows the keys that pages get, to know when one starts to open a mark.
@@ -174,6 +212,8 @@ class WindowKeys {
   }
 
   uninit() {
+    this.#openHints?.end();
+    this.endScroll();
     this.#win.removeEventListener("keydown", this, true);
     this.#win.removeEventListener("keyup", this, true);
     this.#win.removeEventListener("TabSelect", this);
@@ -207,7 +247,146 @@ class WindowKeys {
     }
   }
 
+  // Those of the window or of an add-on's popup.
+  get #openHints() {
+    if (this.#hints?.isOpen) {
+      return this.#hints;
+    }
+    return this.#popupBrowser?.isConnected
+      ? lazy.HintSession.get(this.#popupBrowser)
+      : null;
+  }
+
+  /**
+   * @param {boolean} [isScrolling] Whether to choose an area to scroll.
+   */
+  startHints(isScrolling) {
+    this.#openHints?.end();
+    this.#popupBrowser = lazy.getPopupBrowser(this.#win);
+    if (this.#popupBrowser) {
+      let command = isScrolling ? "hintScrollArea" : "hintCurrentTab";
+      lazy.HintSession.start(this.#popupBrowser, HINT_COMMANDS[command]);
+      if (isScrolling) {
+        this.#choosePopup(this.#popupBrowser);
+      }
+      return;
+    }
+    this.#hints = new lazy.BrowserHints(this.#win);
+    if (isScrolling) {
+      this.#hints.startScrollAreas(area => this.#chooseArea(area));
+    } else {
+      this.#hints.start();
+    }
+  }
+
+  #chooseArea(area) {
+    this.endScroll();
+    this.#scroller = new lazy.SurfingkeysScroller(area.documentGlobal, {
+      isBrowser: true,
+    });
+    this.#scroller.choose(area);
+    this.#onScrollChange();
+  }
+
+  #choosePopup(browser) {
+    this.endScroll();
+    this.#scrolledPopup = browser;
+    this.#onScrollChange();
+  }
+
+  /**
+   * Does what resetScrollArea does in a page: the scroll keys are for the first
+   * area of the window, or of an add-on's popup.
+   */
+  resetScroll() {
+    this.#openHints?.end();
+    let popup = lazy.getPopupBrowser(this.#win);
+    if (popup) {
+      this.#choosePopup(popup);
+      popup.browsingContext.currentWindowGlobal
+        ?.getActor("SurfingkeysPopup")
+        .sendAsyncMessage("Run", { command: "resetScrollArea", count: 1 });
+      return;
+    }
+    let area = lazy.getFirstScrollArea(this.#win);
+    if (area) {
+      this.#chooseArea(area);
+    }
+  }
+
+  get #isScrolling() {
+    return !!(this.#scroller || this.#scrolledPopup);
+  }
+
+  #onScrollChange() {
+    this.#panelSequence = null;
+    Surfingkeys.setScrollingTab(
+      this.#win,
+      this.#isScrolling ? this.#win.gBrowser.selectedBrowser.browserId : null
+    );
+  }
+
+  endScroll() {
+    if (this.#isScrolling) {
+      this.#scroller = null;
+      this.#scrolledPopup = null;
+      this.#onScrollChange();
+    }
+  }
+
+  /**
+   * @param {string} command One of SCROLL_COMMANDS.
+   * @param {number} count
+   * @param {{code: string, repeat: boolean}} [key]
+   * @returns {boolean} False if the command is for the page.
+   */
+  scroll(command, count, key) {
+    if (this.#scroller?.hasChosen) {
+      // By the time a document has passed the key on, it can be up again.
+      let isDown = !!key && key.code === this.#down;
+      this.#scroller.scroll(
+        command,
+        count,
+        Surfingkeys.config.options,
+        isDown ? { code: key.code, repeat: !!key.repeat } : undefined
+      );
+      return true;
+    }
+    if (this.#scrolledPopup?.isConnected) {
+      this.#scrolledPopup.browsingContext.currentWindowGlobal
+        ?.getActor("SurfingkeysPopup")
+        .sendAsyncMessage("Run", { command, count });
+      return true;
+    }
+    this.endScroll();
+    return false;
+  }
+
+  /**
+   * Takes a key that a document sends back, since it was typed before the hints
+   * were there. Only the user can choose a hint of the browser, so the key has to
+   * be one that was typed just now.
+   *
+   * @param {string} key
+   * @returns {boolean} Whether there are hints that the key is for.
+   */
+  typeHint(key) {
+    let hints = this.#openHints;
+    if (!hints) {
+      return false;
+    }
+    let index = this.#sent.findIndex(
+      sent => sent.key == key && sent.time > Date.now() - SENT_KEY_MS
+    );
+    if (index != -1) {
+      this.#sent.splice(0, index + 1);
+      hints.press(key == "Escape" ? "<Esc>" : key);
+    }
+    return true;
+  }
+
   resetSequence() {
+    this.#panelSequence = null;
     this.#sequence = null;
     this.#page = null;
   }
@@ -230,17 +409,37 @@ class WindowKeys {
       return;
     }
     if (event.type == "mousedown") {
+      if (!this.#scroller?.isInChosen(event.composedTarget)) {
+        this.endScroll();
+      }
       this.#resetPageKeys();
       return;
     }
     if (event.type == "TabSelect") {
+      this.#openHints?.end();
+      this.endScroll();
       this.#resetPageKeys();
       this.showTyped("", true);
       return;
     }
     if (event.type == "keyup") {
+      this.#down = null;
+      this.#scroller?.release(event.code);
       if (this.#consumed.delete(event.code)) {
         this.#consume(event);
+      }
+      return;
+    }
+
+    this.#down = event.code;
+
+    let hints = this.#openHints;
+    if (hints) {
+      let key = keyFromEvent(event);
+      if (key) {
+        this.#consume(event);
+        this.#consumed.add(event.code);
+        hints.press(key);
       }
       return;
     }
@@ -258,6 +457,10 @@ class WindowKeys {
       }
       let credits = this.#credits.get(browser) ?? 0;
       this.#credits.set(browser, Math.min(credits + 1, WindowKeys.MAX_CREDITS));
+      this.#sent.push({ key: event.key, time: Date.now() });
+      if (this.#sent.length > WindowKeys.MAX_CREDITS) {
+        this.#sent.shift();
+      }
       if (!isLoading) {
         this.#sequence?.reset();
         return;
@@ -267,6 +470,8 @@ class WindowKeys {
       this.#sequence?.reset();
       if (!event.isComposing && this.#win.gURLBar?.focused) {
         this.#handleURLBarKey(event);
+      } else {
+        this.#handlePanelKey(event);
       }
       return;
     }
@@ -343,14 +548,7 @@ class WindowKeys {
       return false;
     }
     let { sequence } = page;
-    // The input context follows the focus of the page.
-    let { IMEStatus } = this.#win.windowUtils;
-    if (
-      event.isComposing ||
-      event.keyCode == event.DOM_VK_PROCESSKEY ||
-      IMEStatus == Ci.nsIDOMWindowUtils.IME_STATUS_ENABLED ||
-      IMEStatus == Ci.nsIDOMWindowUtils.IME_STATUS_PASSWORD
-    ) {
+    if (this.#isTyping(event)) {
       this.#resetPageKeys();
       return false;
     }
@@ -384,6 +582,57 @@ class WindowKeys {
       Surfingkeys.run(this.#win, result.command, result.count, result);
     }
     return true;
+  }
+
+  // Panels keep their own keys, except for those of BROWSER_COMMANDS and what
+  // scrolls after them.
+  #handlePanelKey(event) {
+    if (
+      this.#isTyping(event) ||
+      lazy.isEditable(event.composedTarget) ||
+      !lazy.getOpenPanels(this.#win).length
+    ) {
+      this.#panelSequence?.reset();
+      return;
+    }
+    let key = keyFromEvent(event);
+    if (!key) {
+      return;
+    }
+    this.#panelSequence ??= new KeySequence(
+      Object.fromEntries(
+        Object.entries(buildKeymap(Surfingkeys.config)).filter(
+          ([, command]) =>
+            BROWSER_COMMANDS.has(command) ||
+            (this.#isScrolling && isScrollCommand(command))
+        )
+      ),
+      {
+        digitForRepeat:
+          this.#isScrolling && Surfingkeys.config.options.digitForRepeat,
+      }
+    );
+    let result = this.#panelSequence.feed(key);
+    if (result) {
+      this.#consume(event);
+      this.#consumed.add(event.code);
+    }
+    if (result?.command) {
+      Surfingkeys.run(this.#win, result.command, result.count, {
+        key: { code: event.code, repeat: event.repeat },
+      });
+    }
+  }
+
+  // The input context follows the focus, also into other processes.
+  #isTyping(event) {
+    let { IMEStatus } = this.#win.windowUtils;
+    return (
+      event.isComposing ||
+      event.keyCode == event.DOM_VK_PROCESSKEY ||
+      IMEStatus == Ci.nsIDOMWindowUtils.IME_STATUS_ENABLED ||
+      IMEStatus == Ci.nsIDOMWindowUtils.IME_STATUS_PASSWORD
+    );
   }
 
   #handleURLBarKey(event) {
@@ -436,6 +685,7 @@ class WindowKeys {
 
 export const Surfingkeys = {
   _windows: new Map(),
+  _scrollingTabs: new Map(),
   _config: null,
   _askAddon: null,
   // The last command, and when it ran.
@@ -686,6 +936,8 @@ export const Surfingkeys = {
    * @param {string} [options.text] What to search for, see SEARCH_COMMANDS.
    * @param {object} [options.last]
    *   For the command repeat: the last command that a document ran by itself.
+   * @param {{code: string, repeat: boolean}} [options.key]
+   *   The key that a scroll command is for, as long as it is down.
    */
   run(win, command, count, options = {}) {
     let { argument, last, prompt, text } = options;
@@ -705,7 +957,7 @@ export const Surfingkeys = {
       if (KEY_ARGUMENT_COMMANDS.has(command) && !isKeyArgument(argument)) {
         return;
       }
-      argument ??= command == "find" ? prompt : text;
+      argument ??= PROMPT_COMMANDS.has(command) ? prompt : text;
       Promise.try(lazy.COMMANDS[command], win, count, argument).catch(
         console.error
       );
@@ -732,6 +984,15 @@ export const Surfingkeys = {
       return;
     }
     let { selectedBrowser } = win.gBrowser;
+    if (/^(hint|next|reset)ScrollArea$/.test(command)) {
+      this.endBrowserScroll(win);
+    }
+    if (
+      isScrollCommand(command) &&
+      this._windows.get(win)?.scroll(command, count, options.key)
+    ) {
+      return;
+    }
     if (Object.hasOwn(HINT_COMMANDS, command)) {
       selectedBrowser.focus();
       lazy.HintSession.start(selectedBrowser, HINT_COMMANDS[command]);
@@ -838,6 +1099,50 @@ export const Surfingkeys = {
 
   showTyped(win, typed, isStatus) {
     this._windows.get(win)?.showTyped(typed, isStatus);
+  },
+
+  /**
+   * Labels the controls of the browser window itself.
+   *
+   * @param {Window} win
+   * @param {number} [prompt]
+   *   What the document calls this, if it keeps keys for it.
+   * @param {boolean} [isScrolling]
+   *   Whether to label what can be scrolled instead, for the scroll keys.
+   */
+  startBrowserHints(win, prompt, isScrolling) {
+    // The window gets all keys from here on.
+    lazy.send(lazy.getContext(win), "EndPrompt", { prompt });
+    this._windows.get(win)?.startHints(isScrolling);
+  },
+
+  resetBrowserScroll(win) {
+    this._windows.get(win)?.resetScroll();
+  },
+
+  endBrowserScroll(win) {
+    this._windows.get(win)?.endScroll();
+  },
+
+  /**
+   * Tells the documents of a tab who scrolls.
+   *
+   * @param {Window} win
+   * @param {?number} browserId Null if the scroll keys are for the page again.
+   */
+  setScrollingTab(win, browserId) {
+    if (browserId) {
+      this._scrollingTabs.set(win, browserId);
+    } else {
+      this._scrollingTabs.delete(win);
+    }
+    let { sharedData } = Services.ppmm;
+    sharedData.set(SCROLL_SHARED_DATA, [...this._scrollingTabs.values()]);
+    sharedData.flush();
+  },
+
+  typeBrowserHint(win, key) {
+    return !!this._windows.get(win)?.typeHint(key);
   },
 
   // For the page of the add-on that edits the text of the URL bar.

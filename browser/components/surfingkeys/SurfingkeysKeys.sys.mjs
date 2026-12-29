@@ -20,6 +20,9 @@ export const RUN_VARIABLE = "surfingkeysRun";
 
 export const CONFIG_SHARED_DATA = "Surfingkeys:Config";
 
+// The ids of the tabs whose scroll keys are for an area of the browser.
+export const SCROLL_SHARED_DATA = "Surfingkeys:Scroll";
+
 const MAX_COUNT = 99;
 const MAX_REMAPS = 1000;
 const MAX_SITES = 200;
@@ -132,6 +135,9 @@ export const WINDOW_COMMANDS = new Set([
   "togglePin",
   "toggleMute",
   "toggleDevTools",
+  "hintBrowser",
+  "hintBrowserScrollArea",
+  "resetBrowserScrollArea",
   "lastUsedTab",
   "zoomIn",
   "zoomOut",
@@ -274,6 +280,13 @@ export function takesText(name) {
   return name == "translateText" || /^(edit)?searchText/i.test(name);
 }
 
+// The document keeps the next keys for these until the parent takes them.
+export const PROMPT_COMMANDS = new Set([
+  "find",
+  "hintBrowser",
+  "hintBrowserScrollArea",
+]);
+
 const ALIAS = /^[!-~]{1,16}$/;
 
 // The search aliases from default.js in Surfingkeys.
@@ -305,6 +318,7 @@ export const DEFAULT_KEYMAP = Object.freeze({
   gg: "scrollTop",
   G: "scrollBottom",
   f: "hintCurrentTab",
+  ";f": "hintBrowser",
   af: "hintNewTab",
   gf: "hintBackgroundTab",
   C: "hintBackgroundTab",
@@ -390,9 +404,11 @@ export const DEFAULT_KEYMAP = Object.freeze({
   oi: "openPrivateWindow",
   ";e": "openSettings",
   "%": "scrollToPercentage",
-  cs: "nextScrollArea",
-  cS: "resetScrollArea",
-  ";fs": "hintScrollArea",
+  sf: "hintScrollArea",
+  // In place of the search with this alias.
+  ss: "resetScrollArea",
+  ";sf": "hintBrowserScrollArea",
+  ";ss": "resetBrowserScrollArea",
   w: "nextFrame",
   ";w": "topFrame",
   gi: "focusInput",
@@ -926,6 +942,10 @@ export function isCommand(name) {
     WINDOW_COMMANDS.has(name) ||
     isSearchCommand(name)
   );
+}
+
+export function isScrollCommand(name) {
+  return Object.hasOwn(SCROLL_COMMANDS, name);
 }
 
 export function isPageCommand(name) {

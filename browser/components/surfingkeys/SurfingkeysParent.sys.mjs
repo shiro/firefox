@@ -6,6 +6,7 @@ import {
   isCommand,
   isKeyArgument,
   isPageCommand,
+  isScrollCommand,
   takesText,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs";
@@ -87,11 +88,14 @@ export class HintSession {
   }
 
   async #collect() {
+    let isPopup =
+      this.#browser.getAttribute("messagemanagergroup") == "webext-browsers";
+    let name = isPopup ? "SurfingkeysPopup" : "Surfingkeys";
     let actors = this.#browser.browsingContext
       .getAllBrowsingContextsInSubtree()
       .map(context => {
         try {
-          return context.currentWindowGlobal?.getActor("Surfingkeys");
+          return context.currentWindowGlobal?.getActor(name);
         } catch {
           return null;
         }
@@ -229,13 +233,17 @@ export class SurfingkeysParent extends JSWindowActorParent {
     switch (name) {
       case "Command": {
         let command = data?.command;
-        if (!isCommand(command) || isPageCommand(command)) {
+        if (
+          !isCommand(command) ||
+          (isPageCommand(command) && !isScrollCommand(command))
+        ) {
           return;
         }
         let win = Surfingkeys.claimKeyPress(this.browsingContext);
         if (win) {
           Surfingkeys.run(win, command, data.count, {
             argument: data.argument,
+            key: isScrollCommand(command) ? data.key : undefined,
             last: data.last,
             prompt: Number.isInteger(data.prompt) ? data.prompt : undefined,
             text: takesText(command) ? getText(data.text) : undefined,
@@ -245,6 +253,9 @@ export class SurfingkeysParent extends JSWindowActorParent {
         }
         break;
       }
+      case "EndBrowserScroll":
+        Surfingkeys.endBrowserScroll(browser.documentGlobal);
+        break;
       case "Typed":
         this.#show(browser, data?.typed, MAX_TYPED_LENGTH);
         break;
@@ -296,11 +307,17 @@ export class SurfingkeysParent extends JSWindowActorParent {
         );
         break;
       }
-      case "PromptKey":
-        if (isKeyArgument(data?.key) || data?.key == "Enter") {
-          lazy.SurfingkeysFind.type(browser, data.key);
+      case "PromptKey": {
+        let key = data?.key;
+        if (
+          (isKeyArgument(key) || key == "Enter" || key == "Escape") &&
+          !Surfingkeys.typeBrowserHint(browser.documentGlobal, key) &&
+          key != "Escape"
+        ) {
+          lazy.SurfingkeysFind.type(browser, key);
         }
         break;
+      }
       case "CancelHints":
         HintSession.get(browser)?.end();
         this.sendAsyncMessage("HideHints");
@@ -319,3 +336,8 @@ export class SurfingkeysParent extends JSWindowActorParent {
     }
   }
 }
+
+/**
+ * Hints in the popup of an add-on, where no other key has a meaning.
+ */
+export class SurfingkeysPopupParent extends SurfingkeysParent {}
