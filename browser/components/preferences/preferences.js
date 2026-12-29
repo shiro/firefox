@@ -497,6 +497,12 @@ const CONFIG_PANES = Object.freeze({
     module: "chrome://browser/content/preferences/config/tabs-browsing.mjs",
     visible: () => srdSectionEnabled("tabsBrowsing"),
   },
+  surfingkeys: {
+    l10nId: "surfingkeys-pane-header",
+    groupIds: ["surfingkeysKeys", "surfingkeysFile", "surfingkeysSwitches"],
+    iconSrc: "chrome://browser/skin/preferences/category-accessibility.svg",
+    module: "chrome://browser/content/surfingkeys/settings.mjs",
+  },
   translations: {
     parent: "languages",
     l10nId: "settings-translations-subpage-header",

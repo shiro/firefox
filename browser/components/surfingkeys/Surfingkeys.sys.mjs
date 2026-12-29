@@ -27,13 +27,13 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
+  HiddenBrowserManager: "resource://gre/modules/HiddenFrame.sys.mjs",
   HintSession:
     "moz-src:///browser/components/surfingkeys/SurfingkeysParent.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   COMMANDS:
     "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
-  describeCommands:
-    "moz-src:///browser/components/surfingkeys/SurfingkeysLists.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
   SurfingkeysEngines:
     "moz-src:///browser/components/surfingkeys/SurfingkeysEngines.sys.mjs",
   SurfingkeysUrlbar:
@@ -42,6 +42,11 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
 });
 
+// Notified when the settings were loaded.
+export const SETTINGS_TOPIC = "surfingkeys-settings-loaded";
+
+const MAX_ERROR_LENGTH = 500;
+const LOAD_TIMEOUT_MS = 10000;
 const CONFIG_PREF = "browser.surfingkeys.config";
 const CONFIG_FILE_PREF = "browser.surfingkeys.configFile";
 const TYPED_DELAY_MS = 400;
@@ -161,6 +166,7 @@ class WindowKeys {
     win.addEventListener("keydown", this, true);
     win.addEventListener("keyup", this, true);
     win.addEventListener("TabSelect", this);
+    win.addEventListener("activate", this);
     win.addEventListener("mousedown", this, true);
     win.gBrowser.addProgressListener(this);
   }
@@ -169,6 +175,7 @@ class WindowKeys {
     this.#win.removeEventListener("keydown", this, true);
     this.#win.removeEventListener("keyup", this, true);
     this.#win.removeEventListener("TabSelect", this);
+    this.#win.removeEventListener("activate", this);
     this.#win.removeEventListener("mousedown", this, true);
     this.#win.gBrowser?.removeProgressListener(this);
   }
@@ -223,6 +230,10 @@ class WindowKeys {
 
   handleEvent(event) {
     if (!event.isTrusted || !lazy.enabled) {
+      return;
+    }
+    if (event.type == "activate") {
+      Surfingkeys.reloadChangedConfig().catch(console.error);
       return;
     }
     if (event.type == "mousedown") {
@@ -440,10 +451,15 @@ export const Surfingkeys = {
   _askAddon: null,
   // The last command, and when it ran.
   _last: null,
+  // When the settings file was changed last, as far as known.
+  _configFileTime: null,
+
   // The sites that the user has turned the add-on off for, as it stores them.
   // Null until it has said.
   blocklist: null,
 
+  // What is wrong with the user's settings, or an empty string.
+  configError: "",
 
   init() {
     this._share();
@@ -522,9 +538,19 @@ export const Surfingkeys = {
   /**
    * @param {object} config
    *   See sanitizeConfig. Untrusted, since it was put together in a content
-   *   process.
+   *   process. With an error, the last configuration stays.
    */
   setConfig(config) {
+    let error = config?.error;
+    this.configError =
+      typeof error == "string" ? error.slice(0, MAX_ERROR_LENGTH) : "";
+    if (!this.configError) {
+      this._applyConfig(config);
+    }
+    Services.obs.notifyObservers(null, SETTINGS_TOPIC);
+  },
+
+  _applyConfig(config) {
     config = sanitizeConfig(config);
     let json = JSON.stringify(config);
     if (json == JSON.stringify(this.config)) {
@@ -581,6 +607,68 @@ export const Surfingkeys = {
     }
     Services.prefs.setStringPref(CONFIG_FILE_PREF, location);
     return this.configFileURL;
+  },
+
+  /**
+   * Starts to use a settings file, or to go without one.
+   *
+   * @param {string} location See setConfigFile.
+   */
+  async useConfigFile(location) {
+    try {
+      this.setConfigFile(location);
+    } catch {
+      this.setConfig({ error: `${location} is not a full path` });
+      return;
+    }
+    // Later changes are those since then.
+    this._configFileTime = null;
+    await this.reloadChangedConfig();
+    await this.reloadConfig();
+  },
+
+  /**
+   * Runs the user's settings again and waits for the result. They may only run in a
+   * content script, so this loads an empty page for it that nobody sees.
+   */
+  async reloadConfig() {
+    let { promise, resolve } = Promise.withResolvers();
+    Services.obs.addObserver(resolve, SETTINGS_TOPIC);
+    lazy.setTimeout(resolve, LOAD_TIMEOUT_MS);
+    try {
+      await lazy.HiddenBrowserManager.withHiddenBrowser(
+        async browser => {
+          // Add-ons can't run in an about:blank that nothing has opened.
+          // Only the browser itself can open a data: URL in a browser.
+          browser.fixupAndLoadURIString("data:text/html,<p>", {
+            triggeringPrincipal:
+              Services.scriptSecurityManager.getSystemPrincipal(),
+          });
+          await promise;
+        },
+        { messageManagerGroup: "browsers" }
+      );
+    } finally {
+      Services.obs.removeObserver(resolve, SETTINGS_TOPIC);
+    }
+  },
+
+  // So that an edit counts once the user is back from the editor.
+  async reloadChangedConfig() {
+    let url = this.configFileURL;
+    if (!url) {
+      return;
+    }
+    let time = await IOUtils.stat(getLocalFile(url).path).then(
+      ({ lastModified }) => lastModified,
+      () => 0
+    );
+    let isKnown = this._configFileTime !== null;
+    let isChanged = time != this._configFileTime;
+    this._configFileTime = time;
+    if (isKnown && isChanged) {
+      await this.reloadConfig();
+    }
   },
 
   /**
@@ -746,11 +834,6 @@ export const Surfingkeys = {
 
   showTyped(win, typed, isStatus) {
     this._windows.get(win)?.showTyped(typed, isStatus);
-  },
-
-  // For the page of the add-on that lists the keys.
-  describeCommands() {
-    return lazy.describeCommands();
   },
 
   // For the page of the add-on that edits the text of the URL bar.
