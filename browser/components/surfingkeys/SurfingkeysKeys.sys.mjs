@@ -273,12 +273,13 @@ function sanitizeSite(site) {
  * - engines: search aliases that differ from DEFAULT_ENGINES.
  * - urlbarKeys: keys for the results of the URL bar, and the key of the omnibar
  *   in Surfingkeys that each stands for.
+ * - vimMap: arguments for the map function of the Vim editor.
  *
  * @param {object} config
  * @returns {object} A copy with only the usable parts.
  */
 export function sanitizeConfig(config) {
-  let { remaps, escapeKeys, sites, options, engines, urlbarKeys } =
+  let { remaps, escapeKeys, sites, options, engines, urlbarKeys, vimMap } =
     config ?? {};
   let result = {
     remaps: {},
@@ -287,6 +288,7 @@ export function sanitizeConfig(config) {
     options: { ...DEFAULT_OPTIONS },
     engines: {},
     urlbarKeys: {},
+    vimMap: [],
   };
   for (let [alias, engine] of Object.entries(engines ?? {}).slice(0, 100)) {
     let { name, url } = engine ?? {};
@@ -304,6 +306,12 @@ export function sanitizeConfig(config) {
     if (isKeys(key) && isKeys(source)) {
       result.urlbarKeys[key] = source;
     }
+  }
+  if (Array.isArray(vimMap)) {
+    result.vimMap = vimMap
+      .filter(mapping => Array.isArray(mapping) && mapping.every(isKeys))
+      .map(mapping => mapping.slice(0, 3))
+      .slice(0, 200);
   }
   if (remaps && typeof remaps == "object") {
     let entries = Object.entries(remaps)

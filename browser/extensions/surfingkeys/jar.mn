@@ -5,3 +5,4 @@
 browser.jar:
     builtin-addons/surfingkeys/ (extension/**)
     builtin-addons/surfingkeys/experiment-apis/ (experiment-apis/**)
+    builtin-addons/surfingkeys/native-pages/ (native-pages/**)
