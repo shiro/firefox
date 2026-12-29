@@ -8,6 +8,7 @@ MOZ_SRC_FILES += [
     "SurfingkeysHints.sys.mjs",
     "SurfingkeysKeys.sys.mjs",
     "SurfingkeysParent.sys.mjs",
+    "SurfingkeysUrlbar.sys.mjs",
 ]
 
 BROWSER_CHROME_MANIFESTS += ["tests/browser/browser.toml"]
