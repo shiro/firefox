@@ -8810,7 +8810,7 @@ function _initModules() {
     const api = (0,_common_api_js__WEBPACK_IMPORTED_MODULE_10__["default"])(clipboard, insert, normal, hints, visual, front, _browser);
     (0,_common_default_js__WEBPACK_IMPORTED_MODULE_11__["default"])(api, clipboard, insert, normal, hints, visual, front, _browser);
     if (typeof(_browser.plugin) === "function") {
-        _browser.plugin({ front, visual });
+        _browser.plugin({ front, insert, visual });
     }
 
     (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('defaultSettingsLoaded', {normal, api});
@@ -13040,6 +13040,8 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./common/runtime.js */ "./src/content_scripts/common/runtime.js");
 /* harmony import */ var _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./common/keyboardUtils */ "./src/content_scripts/common/keyboardUtils.js");
 /* harmony import */ var _common_mode_js__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./common/mode.js */ "./src/content_scripts/common/mode.js");
+/* harmony import */ var _common_utils_js__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./common/utils.js */ "./src/content_scripts/common/utils.js");
+
 
 
 
@@ -13094,10 +13096,11 @@ function preferBrowserCommands(api) {
  * A mapping is described by the default keys with the same code, by ":name" if it came from
  * api.nativeCommand, or by null if it is code of the user's own, which only runs here.
  */
-let normal, front, visual, normalDefaults, visualDefaults;
+let normal, front, insert, visual, normalDefaults, visualDefaults;
 let hintCharacters, isSiteSpecific = false;
 const siteRules = [];
 const engines = {}, urlbarKeys = {}, vimMap = [];
+const devtoolsRemaps = {};
 const nativeCommands = new Map();
 
 function nativeCommand(name) {
@@ -13171,6 +13174,7 @@ function getNativeConfig() {
     return {
         remaps: getRemaps(normalDefaults),
         visualRemaps: getRemaps(visualDefaults),
+        devtoolsRemaps,
         escapeKeys: _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].specialKeys["<Esc>"],
         sites: [...siteRules, ...getDisabledSites()],
         engines,
@@ -13274,6 +13278,21 @@ function watchOmnibarSettings(api) {
 }
 
 /*
+ * DevTools has keys of its own, which only the browser handles.
+ */
+function addDevtoolsMappings(api) {
+    api.dmap = (keys, source) => {
+        devtoolsRemaps[keys] = Object.hasOwn(devtoolsRemaps, source) ? devtoolsRemaps[source] : source;
+    };
+    api.dunmap = (keys) => {
+        devtoolsRemaps[keys] = null;
+    };
+    api.dmapkey = (keys, annotation, code) => {
+        devtoolsRemaps[keys] = describe(code, { keysByCode: new Map() });
+    };
+}
+
+/*
  * What the omnibar shows is shown by the URL bar of the browser, except for what it doesn't
  * know. The omnibar is still used if the browser says that the user prefers it.
  */
@@ -13340,6 +13359,50 @@ function useURLBar(front) {
 }
 
 /*
+ * The titles for the numbers in annotations, from buildUsage in ui/frontend.js.
+ */
+const HELP_GROUPS = [
+    "Help", "Mouse Click", "Scroll Page / Element", "Tabs", "Page Navigation", "Sessions",
+    "Search selected with", "Clipboard", "Omnibar", "Visual Mode", "vim-like marks", "Settings",
+    "Chrome URLs", "Proxy", "Misc", "Insert Mode", "Lurk Mode", "Regional Hints Mode"
+];
+
+function getHelpRows(locale) {
+    const metas = [normal.getLurkMode(), normal, visual, insert]
+        .filter((mode) => mode)
+        .flatMap((mode) => mode.mappings.getMetas(({ annotation }) => annotation && annotation.length))
+        .sort((a, b) => a.feature_group - b.feature_group);
+    return [
+        ..._common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].specialKeys["<Alt-s>"].slice(-1).map((keys) => ({
+            keys, description: locale("Toggle SurfingKeys on current site"), group: locale(HELP_GROUPS[0])
+        })),
+        ...metas.map(({ annotation, code, feature_group, word }) => {
+            const [text, ...args] = [annotation].flat();
+            return {
+                keys: _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(word),
+                description: locale(text).format(...args),
+                group: locale(HELP_GROUPS[feature_group] || "Misc"),
+                source: describe(code)
+            };
+        })
+    ];
+}
+
+/*
+ * The browser shows the keys in a window of its own, the same as in DevTools.
+ */
+function useNativeHelp(front) {
+    const { showUsage } = front;
+    front.showUsage = () => (0,_common_utils_js__WEBPACK_IMPORTED_MODULE_4__.initL10n)((locale) => {
+        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('showNativeHelp', { rows: getHelpRows(locale) }, (response) => {
+            if (!response || !response.opened) {
+                showUsage();
+            }
+        });
+    });
+}
+
+/*
  * Surfingkeys has these only for Chrome.
  */
 const BROWSER_KEYS = [
@@ -13350,6 +13413,8 @@ const BROWSER_KEYS = [
     ["gh", "#12Open the history", "openHistory"],
     ["gn", "#12Open the network page", "openNetworking"],
     ["yd", "#7Copy current downloading URL", "copyDownloads"],
+    [";i", "#12Inspect an element", "inspectElement"],
+    [";I", "#12Open or close DevTools", "toggleDevTools"],
 ];
 
 document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("defaultSettingsLoaded"), ({ detail }) => {
@@ -13363,6 +13428,7 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
     visualDefaults = getDefaults(visual);
     watchSiteMappings(api);
     watchOmnibarSettings(api);
+    addDevtoolsMappings(api);
     api.nativeCommand = nativeCommand;
     api.Front.openOmnibar = front.openOmnibar;
     const { setCharacters } = api.Hints;
@@ -13400,8 +13466,9 @@ isBlankTab || (0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
     usePdfViewer: () => {},
     readText: () => {},
     plugin: (modules) => {
-        ({ front, visual } = modules);
+        ({ front, insert, visual } = modules);
         useURLBar(front);
+        useNativeHelp(front);
     },
 });
 

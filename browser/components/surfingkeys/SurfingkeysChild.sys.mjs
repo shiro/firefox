@@ -26,6 +26,7 @@ import {
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  ContentDOMReference: "resource://gre/modules/ContentDOMReference.sys.mjs",
   ExtensionContent: "resource://gre/modules/ExtensionContent.sys.mjs",
   SurfingkeysScroller:
     "moz-src:///browser/components/surfingkeys/SurfingkeysScroll.sys.mjs",
@@ -483,6 +484,11 @@ export class SurfingkeysChild extends JSWindowActorChild {
       case "container":
         this.sendAsyncMessage("OpenLink", { url: target.href });
         break;
+      case "inspect":
+        this.sendAsyncMessage("InspectNode", {
+          reference: lazy.ContentDOMReference.get(target),
+        });
+        break;
       default:
         hints?.activate(index, action);
     }
@@ -561,6 +567,16 @@ export class SurfingkeysChild extends JSWindowActorChild {
 
   #isHandledByAddon() {
     let { nodePrincipal, documentURIObject } = this.document;
+    // The keys of DevTools in a tab are its own.
+    let { top } = this.browsingContext;
+    let topDocument = top.docShell && top.window.document;
+    if (
+      [this.document, topDocument].some(document =>
+        document?.documentURI.startsWith("about:devtools-toolbox")
+      )
+    ) {
+      return true;
+    }
     let sandbox = this.#getClaimedSandbox();
     if (sandbox) {
       this.#offerCommands(sandbox);

@@ -37,11 +37,26 @@ const CLICKABLE = [
   "toolbarbutton",
 ].join(",");
 
+// The controls of DevTools that nothing marks as clickable.
+const DEVTOOLS_CONTROLS = [
+  "[editable]",
+  "[role=treeitem]",
+  "[role=row]",
+  ".ruleview-propertyname",
+  ".ruleview-propertyvalue",
+  ".theme-twisty",
+  ".arrow",
+].join(",");
+
 const FILTERS = {
   links: "a[href]",
   columns: "table > * > tr:first-child > *, table > tr:first-child > *",
   imagesAndButtons: "img, button, [role=button], toolbarbutton",
 };
+
+// Content that is replaced, which can be inspected without any text.
+const REPLACED =
+  "img, svg, video, canvas, iframe, input, textarea, select, object, embed";
 
 const NON_TEXT_INPUTS = new Set([
   "button",
@@ -295,14 +310,31 @@ export class SurfingkeysHints {
   }
 
   #isWanted(element, filter) {
-    return filter == "textFields"
-      ? isTextField(element)
-      : element.matches(FILTERS[filter]);
+    switch (filter) {
+      case "textFields":
+        return isTextField(element);
+      case "elements":
+        return (
+          element.matches(CLICKABLE) ||
+          element.matches(REPLACED) ||
+          Array.from(element.childNodes).some(
+            node => node.nodeType == node.TEXT_NODE && node.data.trim()
+          )
+        );
+    }
+    return element.matches(FILTERS[filter]);
   }
 
   #findClickable(filter) {
+    let clickable = CLICKABLE;
+    // Whatever a page would get, and more.
+    if (filter == "devtools") {
+      clickable += `,${DEVTOOLS_CONTROLS}`;
+      filter = undefined;
+    }
     let window = this.#window;
     let { innerWidth, innerHeight } = window;
+    let isInspecting = filter == "elements";
     let controls = new Set();
     let pointers = new Set();
     for (let element of iterateElements(window.document)) {
@@ -319,7 +351,7 @@ export class SurfingkeysHints {
       }
       let isControl = filter
         ? this.#isWanted(element, filter)
-        : element.matches(CLICKABLE);
+        : element.matches(clickable);
       if (filter && !isControl) {
         continue;
       }
@@ -327,8 +359,7 @@ export class SurfingkeysHints {
       if (
         (!isControl && !style.cursor.startsWith("pointer")) ||
         style.visibility != "visible" ||
-        element.disabled ||
-        element.closest("[inert]") ||
+        (!isInspecting && (element.disabled || element.closest("[inert]"))) ||
         !this.#isOnTop(element, rect)
       ) {
         continue;
@@ -342,7 +373,8 @@ export class SurfingkeysHints {
       let isInsideControl = false;
       for (let node = parentOf(control); node; node = parentOf(node)) {
         pointers.delete(node);
-        isInsideControl ||= controls.has(node) && node.matches("a, button");
+        isInsideControl ||=
+          !isInspecting && controls.has(node) && node.matches("a, button");
       }
       if (isInsideControl) {
         controls.delete(control);

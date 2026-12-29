@@ -4261,6 +4261,11 @@ function registerNativeActions(self, _response) {
             _response(message, sendResponse, { opened });
         });
     };
+    self.showNativeHelp = function (message, sender, sendResponse) {
+        native.showHelp(sender.tab.id, message.rows).then((opened) => {
+            _response(message, sendResponse, { opened });
+        });
+    };
     const settings = ["basicMappings", "disabledSearchAliases", "localPath", "showAdvanced", "snippets"];
     browser.storage.local.onChanged.addListener((changes) => {
         if (settings.some((name) => name in changes)) {

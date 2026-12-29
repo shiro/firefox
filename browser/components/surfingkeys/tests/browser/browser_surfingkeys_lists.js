@@ -298,3 +298,51 @@ add_task(async function test_help() {
     ok(!getHelp(), "It closes when the focus goes elsewhere");
   });
 });
+
+add_task(async function test_help_of_addon() {
+  const getHelp = () => document.querySelector(".surfingkeys-help");
+  await setAddonStorage({
+    showAdvanced: true,
+    snippets: `
+      api.map("K", "yt");
+      api.mapkey(",z", "Say <b>hello</b>", () => {});
+    `,
+  });
+  registerCleanupFunction(async () => {
+    await setAddonStorage({});
+    Surfingkeys.setConfig(null);
+  });
+  await withFocusedTab(SYNTHETIC_PAGE, async browser => {
+    await waitForClaim(browser);
+    type("?");
+    await TestUtils.waitForCondition(getHelp);
+    let help = getHelp();
+    is(document.activeElement, help, "The help has the focus");
+    is(
+      browser.browsingContext.children.length,
+      0,
+      "The add-on shows none of its own"
+    );
+    let titles = Array.from(help.querySelectorAll("h2"), h2 => h2.textContent);
+    for (let title of ["Tabs", "Visual Mode", "Insert Mode"]) {
+      ok(titles.includes(title), `It has the group ${title}`);
+    }
+    let rows = Array.from(help.querySelectorAll("dl > div"), row => ({
+      keys: Array.from(row.querySelectorAll("kbd"), kbd => kbd.textContent),
+      name: row.querySelector("code")?.textContent,
+      text: row.querySelector("dd").textContent,
+    }));
+    let own = rows.find(({ keys }) => keys.includes(",z"));
+    is(own.text, "Say <b>hello</b>", "A key of the user's own, as plain text");
+    ok(!own.name, "It has no command");
+    let duplicate = rows.find(({ name }) => name == "duplicateTab");
+    Assert.deepEqual(
+      duplicate.keys.toSorted(),
+      ["K", "yt"],
+      "A row has all keys of a command"
+    );
+    type("?");
+    ok(!getHelp(), "The same key closes it");
+    is(document.activeElement, browser, "The page has the focus again");
+  });
+});

@@ -8,10 +8,12 @@ import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingke
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  DevToolsShim: "chrome://devtools-startup/content/DevToolsShim.sys.mjs",
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  require: "resource://devtools/shared/loader/Loader.sys.mjs",
   SessionWindowUI:
     "moz-src:///browser/components/sessionstore/SessionWindowUI.sys.mjs",
   SurfingkeysFind:
@@ -304,6 +306,17 @@ export const COMMANDS = {
   openHistory: win => win.PlacesCommandHook.showPlacesOrganizer("History"),
   openNetworking: win => openPage(win, "about:networking"),
   showHelp: win => lazy.SurfingkeysHelp.open(win),
+  toggleDevTools(win) {
+    if (!lazy.DevToolsShim.isEnabled()) {
+      return;
+    }
+    let startTime = ChromeUtils.now();
+    lazy.DevToolsShim.initDevTools("KeyShortcut");
+    let { gDevToolsBrowser } = lazy.require(
+      "devtools/client/framework/devtools-browser"
+    );
+    gDevToolsBrowser.toggleToolboxCommand(win.gBrowser, startTime);
+  },
   quit: win => win.goQuitApplication(),
 };
 
@@ -432,6 +445,8 @@ export const DESCRIPTIONS = {
   openDownloads: "Open the downloads",
   openHistory: "Open the history",
   openNetworking: "Open the network page",
+  inspectElement: "Inspect an element",
+  toggleDevTools: "Open or close DevTools",
   quit: "Quit",
 };
 
