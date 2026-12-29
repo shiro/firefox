@@ -2560,33 +2560,37 @@ div.hint-scrollable {
         return z;
     }
 
+    function chooseElement(elm) {
+        if (typeof(_onHintKey) === 'function') {
+            if (behaviours.regionalHints) {
+                setTimeout(() => {
+                    const overlay = createOverlay(elm, elm.skColorIndex, "99");
+                    overlay.link = elm;
+                    regionalHints.attach(overlay);
+                }, 10);
+            } else {
+                _onHintKey(elm);
+            }
+        } else {
+            // dispatch (element, shiftKey, altKey); the node can't cross scopes, so it rides as
+            // the event target via the "__EVENT_TARGET__" placeholder
+            if (elm.constructor.name === "Array") {
+                const target = elm[0];
+                elm[0] = "__EVENT_TARGET__";
+                (0,_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('user', ["onHintClicked", elm, shiftKey, altKey], target);
+            } else {
+                (0,_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('user', ["onHintClicked", "__EVENT_TARGET__", shiftKey, altKey], elm);
+            }
+        }
+    }
+
     function handleHint(evt) {
         const hints = holder.querySelectorAll('div:not(:empty)');
         const hintState = (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.refreshHints)(hints, prefix);
         const elm = hintState.matched;
         if (elm) {
             normal.appendKeysForRepeat("Hints", prefix);
-            if (typeof(_onHintKey) === 'function') {
-                if (behaviours.regionalHints) {
-                    setTimeout(() => {
-                        const overlay = createOverlay(elm, elm.skColorIndex, "99");
-                        overlay.link = elm;
-                        regionalHints.attach(overlay);
-                    }, 10);
-                } else {
-                    _onHintKey(elm);
-                }
-            } else {
-                // dispatch (element, shiftKey, altKey); the node can't cross scopes, so it rides as
-                // the event target via the "__EVENT_TARGET__" placeholder
-                if (elm.constructor.name === "Array") {
-                    const target = elm[0];
-                    elm[0] = "__EVENT_TARGET__";
-                    (0,_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('user', ["onHintClicked", elm, shiftKey, altKey], target);
-                } else {
-                    (0,_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('user', ["onHintClicked", "__EVENT_TARGET__", shiftKey, altKey], elm);
-                }
-            }
+            chooseElement(elm);
             if (behaviours.multipleHits) {
                 prefix = "";
                 (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.refreshHints)(hints, prefix);
@@ -2915,13 +2919,7 @@ div.hint-scrollable {
         return elements.length;
     }
 
-    function createHintsForClick(cssSelector, attrs) {
-        attrs = attrs || {};
-        self.statusLine = attrs.statusLine || "Hints to click";
-
-        for (var attr in attrs) {
-            behaviours[attr] = attrs[attr];
-        }
+    function findElements(cssSelector) {
         let elements;
         if (cssSelector === "") {
             elements = (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.getVisibleElements)(function(e, v) {
@@ -2941,7 +2939,17 @@ div.hint-scrollable {
             elements = (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.filterInvisibleElements)(elements);
             elements = (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.filterOverlapElements)(elements);
         }
+        return elements;
+    }
 
+    function createHintsForClick(cssSelector, attrs) {
+        attrs = attrs || {};
+        self.statusLine = attrs.statusLine || "Hints to click";
+
+        for (var attr in attrs) {
+            behaviours[attr] = attrs[attr];
+        }
+        const elements = findElements(cssSelector);
         if (elements.length > 0) {
             placeHints(elements);
         }
@@ -2949,12 +2957,7 @@ div.hint-scrollable {
         return elements.length;
     }
 
-    function createHintsForTextNode(rxp, attrs) {
-        for (var attr in attrs) {
-            behaviours[attr] = attrs[attr];
-        }
-        self.statusLine = (attrs && attrs.statusLine) || "Hints to select text";
-
+    function findTexts(rxp) {
         var elements = (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.getVisibleElements)(function(e, v) {
             var aa = e.childNodes;
             for (var i = 0, len = aa.length; i < len; i++) {
@@ -2990,34 +2993,40 @@ div.hint-scrollable {
             }
         }
 
-        elements = positions.map(function(e) {
+        return positions.filter(function(e) {
             var pos = (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.getTextNodePos)(e[0], e[1]);
             var caretViewport = [0, 0, window.innerHeight, window.innerWidth];
             if (_runtime_js__WEBPACK_IMPORTED_MODULE_0__.runtime.conf.caretViewport && _runtime_js__WEBPACK_IMPORTED_MODULE_0__.runtime.conf.caretViewport.length === 4) {
                 caretViewport = _runtime_js__WEBPACK_IMPORTED_MODULE_0__.runtime.conf.caretViewport;
             }
-            if (e[0].data.trim().length === 0
-                || pos.top < caretViewport[0]
-                || pos.left < caretViewport[1]
-                || pos.top > caretViewport[2]
-                || pos.left > caretViewport[3]) {
-                return null;
-            } else {
-                var z = getZIndex(e[0].parentNode);
-                var link = document.createElement('div');
-                if (e[1] === 0) {
-                    link.className = "begin";
-                }
-                link.style.position = "fixed";
-                link.style.top = pos.top + "px";
-                link.style.left = pos.left + "px";
-                link.style.zIndex = z + 9999;
-                link.zIndex = link.style.zIndex;
-                link.link = e;
-                return link;
+            return e[0].data.trim().length !== 0
+                && pos.top >= caretViewport[0]
+                && pos.left >= caretViewport[1]
+                && pos.top <= caretViewport[2]
+                && pos.left <= caretViewport[3];
+        });
+    }
+
+    function createHintsForTextNode(rxp, attrs) {
+        for (var attr in attrs) {
+            behaviours[attr] = attrs[attr];
+        }
+        self.statusLine = (attrs && attrs.statusLine) || "Hints to select text";
+
+        const elements = findTexts(rxp).map(function(e) {
+            var pos = (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.getTextNodePos)(e[0], e[1]);
+            var z = getZIndex(e[0].parentNode);
+            var link = document.createElement('div');
+            if (e[1] === 0) {
+                link.className = "begin";
             }
-        }).filter(function(e) {
-            return e !== null;
+            link.style.position = "fixed";
+            link.style.top = pos.top + "px";
+            link.style.left = pos.left + "px";
+            link.style.zIndex = z + 9999;
+            link.zIndex = link.style.zIndex;
+            link.link = e;
+            return link;
         });
         if (document.getSelection().anchorNode) {
             document.getSelection().collapseToStart();
@@ -3038,6 +3047,54 @@ div.hint-scrollable {
         }
 
         return elements.length;
+    }
+
+    function findTargets(cssSelector) {
+        if (cssSelector.constructor.name === "RegExp") {
+            return findTexts(cssSelector);
+        }
+        return findElements(cssSelector);
+    }
+
+    /*
+     * Set by firefox.js. Gets what is needed to show the hints elsewhere, and returns whether
+     * that is done.
+     */
+    self.showElsewhere = null;
+
+    function createHintsElsewhere(cssSelector, onHintKey, attrs) {
+        let targets = findTargets(cssSelector);
+        if (targets.length === 0) {
+            return null;
+        }
+        const count = targets.length;
+        const isShown = self.showElsewhere({
+            cssSelector,
+            onHintKey,
+            attrs,
+            find: () => {
+                targets = findTargets(cssSelector);
+                return targets;
+            },
+            choose: (index, isShifted) => {
+                Object.assign(behaviours, attrs);
+                _onHintKey = onHintKey;
+                shiftKey = isShifted;
+                chooseElement(targets[index]);
+                shiftKey = false;
+                behaviours = {
+                    mouseEvents: MOUSE_EVENTS
+                };
+            }
+        });
+        if (!isShown) {
+            return null;
+        }
+        const selection = document.getSelection();
+        if (cssSelector.constructor.name === "RegExp" && selection.anchorNode) {
+            selection.collapseToStart();
+        }
+        return count;
     }
 
     function createHints(cssSelector, attrs) {
@@ -3122,6 +3179,13 @@ div.hint-scrollable {
      * });
      */
     self.create = function(cssSelector, onHintKey, attrs) {
+        if (self.showElsewhere && !(attrs && attrs.regionalHints)) {
+            const count = createHintsElsewhere(cssSelector, onHintKey, attrs || {});
+            if (count !== null) {
+                (0,_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('user', ["onHintCreated", count]);
+                return Promise.resolve(count);
+            }
+        }
         if (numeric) {
             characters = "1234567890";
         }
@@ -8805,7 +8869,7 @@ function _initModules() {
     const api = (0,_common_api_js__WEBPACK_IMPORTED_MODULE_10__["default"])(clipboard, insert, normal, hints, visual, front, _browser);
     (0,_common_default_js__WEBPACK_IMPORTED_MODULE_11__["default"])(api, clipboard, insert, normal, hints, visual, front, _browser);
     if (typeof(_browser.plugin) === "function") {
-        _browser.plugin({ front, insert, visual });
+        _browser.plugin({ front, hints, insert, visual });
     }
 
     (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('defaultSettingsLoaded', {normal, api});
@@ -13164,7 +13228,7 @@ function getDisabledSites() {
 function getNativeConfig() {
     const {
         caseSensitive, digitForRepeat, modeAfterYank, nextLinkRegex, prevLinkRegex, scrollStepSize,
-        scrollFriction, smartCase, smoothScroll
+        scrollFriction, smartCase, smoothScroll, hintShiftNonActive
     } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
     return {
         remaps: getRemaps(normalDefaults),
@@ -13179,6 +13243,7 @@ function getNativeConfig() {
             caseSensitive,
             digitForRepeat,
             hintCharacters,
+            hintShiftNonActive,
             modeAfterYank,
             nextPage: nextLinkRegex && nextLinkRegex.source,
             previousPage: prevLinkRegex && prevLinkRegex.source,
@@ -13397,6 +13462,37 @@ function useNativeHelp(front) {
 }
 
 /*
+ * The browser draws all hints and takes their keys, so that they are the same everywhere.
+ * What is not one of its own commands, such as code of the user's, is called back here.
+ */
+function useNativeHints(hints) {
+    // Called before the browser moves the focus to a field, which is undone otherwise.
+    globalThis.surfingkeysAllowFocus = () => normal.passFocus(true);
+    hints.showElsewhere = ({ cssSelector, onHintKey, attrs, find, choose }) => {
+        const { active, mouseEvents, multipleHits, tabbed } = attrs;
+        if (cssSelector === "" && onHintKey === hints.dispatchMouseClick && !mouseEvents) {
+            const newTab = active ? "hintNewTab" : "hintBackgroundTab";
+            const command = multipleHits ? "hintMultiple" : tabbed ? newTab : "hintCurrentTab";
+            return runInBrowser(":" + command);
+        }
+        // A match in a text is its node, its position and itself.
+        const toNative = (target) => {
+            if (!Array.isArray(target)) {
+                return target;
+            }
+            const [node, offset] = target;
+            const range = document.createRange();
+            range.setStart(node, offset);
+            range.setEnd(node, Math.min(offset + 1, node.length));
+            return range;
+        };
+        return !!globalThis.surfingkeysHint && globalThis.surfingkeysHint(
+            () => find().map(toNative), choose, !!multipleHits
+        );
+    };
+}
+
+/*
  * Surfingkeys has these only for Chrome, or not at all. The keys for scrollable areas are
  * moved: "sf" and "ss" are for the page, and with ";" for the browser, like "f" and ";f".
  */
@@ -13437,6 +13533,11 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
         hintCharacters = characters;
         setCharacters(characters);
     };
+    const { setNumeric } = api.Hints;
+    api.Hints.setNumeric = () => {
+        hintCharacters = "1234567890";
+        setNumeric();
+    };
 });
 
 document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("userSettingsLoaded"), ({ detail }) => {
@@ -13468,6 +13569,7 @@ isBlankTab || (0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
     readText: () => {},
     plugin: (modules) => {
         ({ front, insert, visual } = modules);
+        useNativeHints(modules.hints);
         useURLBar(front);
         useNativeHelp(front);
     },

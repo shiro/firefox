@@ -75,8 +75,8 @@ its global, and the command runs here. So scrolling, tabs, history, zoom and
 frames have one implementation, which is there from the first moment of a page.
 
 `ADDON_COMMANDS` in `SurfingkeysKeys.sys.mjs` lists what the add-on still does
-itself on its pages: link hints, find and visual mode, and a few that need a
-content script or a setting of its own. A command that the user has mapped with
+itself on its pages: find and visual mode, and a few that need a content script or a
+setting of its own. A command that the user has mapped with
 `api.nativeCommand` always runs here.
 
 ## Scrolling
@@ -97,6 +97,26 @@ the label in its center. The area that is chosen flashes in the same color. Labe
 would cover each other move apart, those of areas within their frame. `placeLabels` does
 this for all hints, but only within one document: a label of the page can still cover one
 of a frame in it.
+
+## Hints
+
+All hints are found, labelled and followed here, so that they behave the same on web
+pages, about: pages, in the browser window and in DevTools. In documents:
+
+- A letter of the label typed with Shift opens the link in a new tab, in the background
+  with `settings.hintShiftNonActive`.
+- Space hides the labels while it is down, also in the window and in DevTools.
+- Keys that scroll and are in no label still do, and what is there then gets labels.
+
+`api.Hints.create` in the user's settings, and commands that only the add-on has, name
+their elements with `surfingkeysHint`, a function in the global of the content script.
+The add-on gets back which one was chosen, and does the rest. Such hints are only for the
+frame they were started in. It still draws its own for `L` (regional hints), and if there
+was no key press within the last second, since the parent wouldn't accept that.
+
+`api.Hints.setCharacters` and `setNumeric` choose the characters of the labels.
+`Hints.style`, `settings.hintAlign`, `hintExplicit` and `clickableSelector`, and typing the
+text of a link with numeric hints, have no effect on hints that are drawn here.
 
 ## Hints on the browser window
 

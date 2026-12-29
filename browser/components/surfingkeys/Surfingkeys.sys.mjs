@@ -15,6 +15,7 @@ import {
   WINDOW_COMMANDS,
   buildKeymap,
   clampCount,
+  getHintOptions,
   isCommand,
   isKeyArgument,
   isPageCommand,
@@ -427,6 +428,9 @@ class WindowKeys {
     if (event.type == "keyup") {
       this.#down = null;
       this.#scroller?.release(event.code);
+      if (event.code == "Space") {
+        this.#openHints?.peek(false);
+      }
       if (this.#consumed.delete(event.code)) {
         this.#consume(event);
       }
@@ -441,7 +445,11 @@ class WindowKeys {
       if (key) {
         this.#consume(event);
         this.#consumed.add(event.code);
-        hints.press(key);
+        if (key == "<Space>") {
+          hints.peek(true);
+        } else {
+          hints.press(key);
+        }
       }
       return;
     }
@@ -995,9 +1003,10 @@ export const Surfingkeys = {
     ) {
       return;
     }
-    if (Object.hasOwn(HINT_COMMANDS, command)) {
+    let hintOptions = getHintOptions(command);
+    if (hintOptions) {
       selectedBrowser.focus();
-      lazy.HintSession.start(selectedBrowser, HINT_COMMANDS[command]);
+      lazy.HintSession.start(selectedBrowser, hintOptions);
     } else if (isPageCommand(command)) {
       selectedBrowser.browsingContext.currentWindowGlobal
         ?.getActor("Surfingkeys")

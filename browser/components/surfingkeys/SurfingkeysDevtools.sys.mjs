@@ -644,6 +644,9 @@ class ToolboxKeys {
       return;
     }
     if (event.type == "keyup") {
+      if (event.code == "Space" && this.#hints?.isOpen) {
+        this.#hints.peek(false);
+      }
       if (this.#consumed.delete(event.code)) {
         this.#consume(event);
       }
@@ -658,7 +661,11 @@ class ToolboxKeys {
       if (key) {
         this.#consume(event);
         this.#consumed.add(event.code);
-        this.#hints.press(key);
+        if (key == "<Space>") {
+          this.#hints.peek(true);
+        } else {
+          this.#hints.press(key);
+        }
       }
       return;
     }

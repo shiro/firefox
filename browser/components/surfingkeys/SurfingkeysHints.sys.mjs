@@ -387,13 +387,14 @@ export class SurfingkeysHints {
   }
 
   /**
-   * Finds the elements to label.
+   * Finds the elements to label. Can be called again after scrolling.
    *
    * @param {string} [filter] See HINT_COMMANDS.
    * @param {(Element|Range)[]} [targets] If they are known already.
    * @returns {Promise<number>}
    */
   async collect(filter, targets) {
+    this.destroy();
     this.#isForAreas = filter == "scrollAreas";
     targets ??= this.#findClickable(filter);
     targets.sort((a, b) => {
@@ -751,6 +752,18 @@ export class SurfingkeysHints {
       let typed = document.createElement("span");
       typed.textContent = prefix;
       node.replaceChildren(typed, text.slice(prefix.length));
+    }
+  }
+
+  // The page keeps its labels in place, only out of sight.
+  peek(isPeeking) {
+    for (let { node, frame } of this.#labels) {
+      for (let element of [node, frame]) {
+        element?.style.setProperty(
+          "visibility",
+          isPeeking ? "hidden" : "visible"
+        );
+      }
     }
   }
 
