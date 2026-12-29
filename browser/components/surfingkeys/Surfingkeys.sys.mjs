@@ -5,7 +5,6 @@
 import {
   ADDON_ID,
   CONFIG_SHARED_DATA,
-  DEFAULT_ENGINES,
   EXTERNAL_ADDON_IDS,
   HINT_COMMANDS,
   KEY_ARGUMENT_COMMANDS,
@@ -35,6 +34,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
   describeCommands:
     "moz-src:///browser/components/surfingkeys/SurfingkeysLists.sys.mjs",
+  SurfingkeysEngines:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysEngines.sys.mjs",
   SurfingkeysUrlbar:
     "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
 });
@@ -535,6 +536,7 @@ export const Surfingkeys = {
     for (let keys of this._windows.values()) {
       keys.resetSequence();
     }
+    lazy.SurfingkeysEngines.removeUnused().catch(console.error);
   },
 
   /**
@@ -619,12 +621,10 @@ export const Surfingkeys = {
     }
     let [name, alias] = splitCommand(command);
     if (SEARCH_COMMANDS.has(name)) {
-      let engines = { ...DEFAULT_ENGINES, ...this.config.engines };
-      if (Object.hasOwn(engines, alias)) {
-        let newTab = name == "searchWithInNewTab";
+      if (lazy.SurfingkeysEngines.getAlias(alias, true)) {
         lazy.SurfingkeysUrlbar.open(win, {
-          alias: engines[alias],
-          newTab,
+          alias,
+          newTab: name == "searchWithInNewTab",
           text,
         }).catch(console.error);
       }

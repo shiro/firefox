@@ -13181,10 +13181,14 @@ function watchSiteMappings(api) {
 }
 
 function watchOmnibarSettings(api) {
-    const { aceVimMap, addSearchAlias, cmap } = api;
-    api.addSearchAlias = (alias, prompt, url, ...rest) => {
-        addSearchAlias(alias, prompt, url, ...rest);
-        engines[alias] = { name: prompt, url };
+    const { aceVimMap, addSearchAlias, cmap, removeSearchAlias } = api;
+    api.removeSearchAlias = (alias, ...rest) => {
+        removeSearchAlias(alias, ...rest);
+        delete engines[alias];
+    };
+    api.addSearchAlias = (alias, prompt, url, leader, suggestUrl, ...rest) => {
+        addSearchAlias(alias, prompt, url, leader, suggestUrl, ...rest);
+        engines[alias] = { name: prompt, url, suggestUrl };
         // The mapping that the original function has just added for the alias.
         const node = normal.mappings.find(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke("o" + alias));
         if (node && node.meta) {
