@@ -1,5 +1,5 @@
 diff --git a/src/background/firefox.js b/src/background/firefox.js
-index 5a1cf12..d5236bf 100644
+index 5a1cf12..fd3a7a8 100644
 --- a/src/background/firefox.js
 +++ b/src/background/firefox.js
 @@ -9,7 +9,12 @@ import {
@@ -16,10 +16,50 @@ index 5a1cf12..d5236bf 100644
          var localSavedAt = localSet.savedAt || 0;
          extendObject(rawSet, localSet);
          var subset = getSubSettings(rawSet, keys);
-@@ -41,7 +46,28 @@ function _getContainerName(self, _response) {
+@@ -30,9 +35,10 @@ function _setNewTabUrl(){
+ function _getContainerName(self, _response) {
+     return function (message, sender, sendResponse){
+         var cookieStoreId = sender.tab.cookieStoreId;
+-        browser.contextualIdentities.get(cookieStoreId).then(function(container){
++        native.getContainers().then(function(containers){
++            const container = containers.find((c) => c.cookieStoreId === cookieStoreId);
+             _response(message, sendResponse, {
+-                name : container.name
++                name : container ? container.name : null
+             });
+         }, function(err){
+             _response(message, sendResponse, {
+@@ -41,9 +47,78 @@ function _getContainerName(self, _response) {
      };
  }
  
++/*
++ * Marks and sessions stay in the storage of the add-on, so that they are the same on all
++ * pages. The browser asks for them here.
++ */
++async function answerBrowser(self, name, data) {
++    const { marks = {}, sessions = {} } = await browser.storage.local.get(["marks", "sessions"]);
++    switch (name) {
++        case "getMarks":
++            return marks;
++        case "addMark": {
++            const { mark, ...info } = data;
++            self.addVIMark({ mark: { [mark]: info } });
++            break;
++        }
++        case "getSessions":
++            return Object.entries(sessions).map(([name, { tabs }]) => ({
++                name,
++                count: tabs.flat().length
++            }));
++        case "createSession":
++        case "openSession":
++        case "deleteSession":
++            self[name]({ name: data.name });
++            break;
++    }
++}
++
 +function registerNativeActions(self, _response) {
 +    const native = browser.surfingkeysNative;
 +    self.setNativeConfig = function (message) {
@@ -29,10 +69,31 @@ index 5a1cf12..d5236bf 100644
 +        native.runCommand(sender.tab.id, message.command, message.count);
 +    };
 +    self.openURLBar = function (message, sender, sendResponse) {
-+        native.openURLBar(sender.tab.id, message.command).then((opened) => {
++        native.openURLBar(sender.tab.id, message.command, message.options).then((opened) => {
 +            _response(message, sendResponse, { opened });
 +        });
 +    };
++    const passBlocklist = () => browser.storage.local.get("blocklist")
++        .then(({ blocklist = {} }) => native.setBlocklist(blocklist));
++    browser.storage.local.onChanged.addListener((changes) => {
++        if ("blocklist" in changes) {
++            passBlocklist();
++        }
++    });
++    passBlocklist();
++    native.onRequest.addListener((name, data) => answerBrowser(self, name, data));
++    // start() has yet to define these when it gets here.
++    queueMicrotask(() => {
++        self.jumpVIMark = function (message, sender) {
++            native.jumpToMark(sender.tab.id, message.mark);
++        };
++        self.historyTab = function (message, sender) {
++            const command = message.hasOwnProperty("index")
++                ? (message.index === 0 ? "firstActivatedTab" : "lastActivatedTab")
++                : (message.backward ? "tabHistoryBack" : "tabHistoryForward");
++            native.runCommand(sender.tab.id, command, message.repeats || 1);
++        };
++    });
 +    self.getNativeSearch = function (message, sender, sendResponse) {
 +        native.getDefaultSearch(!!sender.tab?.incognito).then((engine) => {
 +            _response(message, sendResponse, { engine });
@@ -43,8 +104,11 @@ index 5a1cf12..d5236bf 100644
  function _getContainers(self, _response) {
 +    registerNativeActions(self, _response);
      return function (message, sender, sendResponse){
-         browser.contextualIdentities.query({}).then(function(containers){
+-        browser.contextualIdentities.query({}).then(function(containers){
++        native.getContainers().then(function(containers){
              _response(message, sendResponse, {
+                 containers: containers
+             });
 diff --git a/src/background/start.js b/src/background/start.js
 index 43b2cef..9c712e7 100644
 --- a/src/background/start.js
@@ -63,10 +127,10 @@ index 43b2cef..9c712e7 100644
          method: (data !== undefined) ? "POST" : "GET",
          headers,
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..60f5acc 100644
+index 509c280..d5c9439 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,232 @@
+@@ -1,3 +1,262 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -133,16 +197,32 @@ index 509c280..60f5acc 100644
 +    return remaps;
 +}
 +
++/*
++ * The addresses that the settings turn Surfingkeys off for have no keys.
++ */
++function getDisabledSites() {
++    return [runtime.conf.blocklistPattern, runtime.conf.lurkingPattern]
++        .filter((pattern) => pattern && pattern.source)
++        .map(({ source, flags }) => ({ pattern: source, flags: flags || "", only: [] }));
++}
++
 +function getNativeConfig() {
-+    const { digitForRepeat, scrollStepSize, smoothScroll } = runtime.conf;
++    const { digitForRepeat, nextLinkRegex, prevLinkRegex, scrollStepSize, smoothScroll } = runtime.conf;
 +    return {
 +        remaps: getRemaps(),
 +        escapeKeys: Mode.specialKeys["<Esc>"],
-+        sites: siteRules,
++        sites: [...siteRules, ...getDisabledSites()],
 +        engines,
 +        urlbarKeys,
 +        vimMap,
-+        options: { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll },
++        options: {
++            digitForRepeat,
++            hintCharacters,
++            nextPage: nextLinkRegex && nextLinkRegex.source,
++            previousPage: prevLinkRegex && prevLinkRegex.source,
++            scrollStepSize,
++            smoothScroll,
++        },
 +    };
 +}
 +
@@ -202,41 +282,54 @@ index 509c280..60f5acc 100644
 + * What the omnibar shows is shown by the URL bar of the browser, except for what it doesn't
 + * know. The omnibar is still used if the browser says that the user prefers it.
 + */
-+function getURLBarCommand({ type, tabbed = true, extra, pref }) {
-+    if (pref) {
-+        return null;
-+    }
++function getURLBarCommand({ type, tabbed = true, extra }) {
 +    const suffix = tabbed ? "InNewTab" : "";
 +    switch (type) {
 +        case "URLs":
 +            return "openURL" + suffix;
 +        case "Bookmarks":
 +            return "searchBookmarks" + suffix;
++        case "AddBookmark":
++            return "addBookmark";
 +        case "History":
 +            return "searchHistory" + suffix;
 +        case "RecentlyClosed":
 +            return "searchClosedTabs" + suffix;
++        case "TabURLs":
++            return "searchTabHistory";
++        case "VIMarks":
++            return "searchMarks";
++        case "Commands":
++            return "openCommands";
 +        case "SearchEngine":
 +            return "searchWith" + suffix + ":" + extra;
 +        case "Tabs":
-+            return "pickTab";
++            return extra && extra.action === "gather" ? "gatherMatchingTabs" : "pickTab";
++        case "CloseTabs":
++            return "closeMatchingTabs";
++        case "Windows":
++            return "moveTabToWindow";
++        case "UserURLs":
++            return "openLinks";
 +    }
 +    return null;
 +}
 +
 +function useURLBar(front) {
 +    const { openOmnibar, chooseTab } = front;
-+    const open = (command, fallback) => {
-+        RUNTIME('openURLBar', { command }, (response) => {
++    const open = (command, options, fallback) => {
++        RUNTIME('openURLBar', { command, options }, (response) => {
 +            if (!response || !response.opened) {
 +                fallback();
 +            }
 +        });
 +    };
 +    front.openOmnibar = (args) => {
-+        const command = getURLBarCommand(args);
++        const command = args._hasCustomOnEnter ? null : getURLBarCommand(args);
 +        if (command) {
-+            open(command, () => openOmnibar(args));
++            const links = command === "openLinks"
++                ? (args.extra || []).map(({ title, url }) => ({ title, url })) : undefined;
++            open(command, { text: args.pref, links }, () => openOmnibar(args));
 +        } else {
 +            openOmnibar(args);
 +        }
@@ -245,7 +338,7 @@ index 509c280..60f5acc 100644
 +        if (normal.repeats !== "") {
 +            chooseTab();
 +        } else {
-+            open("pickTab", chooseTab);
++            open("pickTab", {}, chooseTab);
 +        }
 +    };
 +}
@@ -263,6 +356,7 @@ index 509c280..60f5acc 100644
 +    watchSiteMappings(api);
 +    watchOmnibarSettings(api);
 +    api.nativeCommand = nativeCommand;
++    api.Front.openOmnibar = front.openOmnibar;
 +    const { setCharacters } = api.Hints;
 +    api.Hints.setCharacters = (characters) => {
 +        hintCharacters = characters;
@@ -370,6 +464,37 @@ index 2020b69..d22f208 100644
              RUNTIME('requestImage', {
                  url: iconUrl.href,
              }, function(response) {
+diff --git a/src/pages/markdown.css b/src/pages/markdown.css
+index 1a7360e..6c22298 100644
+--- a/src/pages/markdown.css
++++ b/src/pages/markdown.css
+@@ -9,7 +9,6 @@
+ .markdown-body {
+     padding: 20px 10%;
+     -ms-text-size-adjust: 100%;
+-    -webkit-text-size-adjust: 100%;
+     line-height: 1.5;
+     color: #333;
+     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+@@ -333,10 +332,6 @@
+     font-feature-settings: "liga" 0;
+ }
+ 
+-.markdown-body .form-select::-ms-expand {
+-    opacity: 0;
+-}
+-
+ .markdown-body::before {
+     display: table;
+     content: "";
+@@ -597,7 +592,6 @@
+ 
+ .markdown-body pre code {
+     display: inline;
+-    max-width: auto;
+     padding: 0;
+     margin: 0;
+     overflow: visible;
 diff --git a/src/pages/options.html b/src/pages/options.html
 index 4ed34c6..197aca3 100644
 --- a/src/pages/options.html

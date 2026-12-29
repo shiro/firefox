@@ -47,7 +47,6 @@
     "clipboardRead",
     "clipboardWrite",
     "cookies",
-    "contextualIdentities",
     "<all_urls>",
     "tabGroups",
     "mozillaAddons"

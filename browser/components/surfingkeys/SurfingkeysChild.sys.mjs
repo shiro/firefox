@@ -12,6 +12,7 @@ import {
   SCROLL_COMMANDS,
   buildKeymap,
   clampCount,
+  isPageCommand,
   keyFromEvent,
   sanitizeConfig,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
@@ -22,6 +23,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
   ExtensionContent: "resource://gre/modules/ExtensionContent.sys.mjs",
   SurfingkeysHints:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
+  focusInput:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
+  followLink:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   isEditable:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   iterateElements:
@@ -29,6 +34,12 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const { sharedData } = Services.cpmm;
+
+// As in Surfingkeys.
+const PASS_THROUGH_MS = 1000;
+// How often to try again to scroll a page that is still too short.
+const RESTORE_MS = 50;
+const RESTORE_CANCEL_EVENTS = ["keydown", "mousedown", "wheel", "touchstart"];
 
 let gGeneration = 0;
 sharedData.addEventListener("change", event => {
@@ -47,6 +58,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
   // Between leaving hints here and the parent confirming it.
   #isCancelling = false;
   #isHinting = false;
+  #isPassingThrough = false;
+  #restore = null;
   #options = null;
   #scroller = null;
   #sequence = null;
@@ -67,14 +80,77 @@ export class SurfingkeysChild extends JSWindowActorChild {
     );
   }
 
+  /**
+   * Scrolls to a position, again and again while the page is loading and not
+   * long enough for it yet. The user taking over ends this.
+   */
+  #restorePosition(position) {
+    this.#restore?.();
+    let window = this.contentWindow;
+    let timer = null;
+    let stop = () => {
+      window.clearTimeout(timer);
+      for (let type of RESTORE_CANCEL_EVENTS) {
+        window.removeEventListener(type, onInput, {
+          capture: true,
+          mozSystemGroup: true,
+        });
+      }
+      this.#restore = null;
+    };
+    let onInput = event => {
+      if (event.isTrusted) {
+        stop();
+      }
+    };
+    let attempt = () => {
+      // Read first: a page that completes during the attempt gets another one.
+      let isComplete = this.document.readyState == "complete";
+      let scroller = this.#getScroller();
+      scroller?.scrollTo({
+        left: position.scrollLeft,
+        top: position.scrollTop,
+        behavior: "instant",
+      });
+      let { scrollLeft, scrollTop } = scroller ?? this.document.documentElement;
+      if (
+        isComplete ||
+        (Math.abs(scrollLeft - position.scrollLeft) <= 1 &&
+          Math.abs(scrollTop - position.scrollTop) <= 1)
+      ) {
+        stop();
+      } else {
+        timer = window.setTimeout(attempt, RESTORE_MS);
+      }
+    };
+    for (let type of RESTORE_CANCEL_EVENTS) {
+      window.addEventListener(type, onInput, {
+        capture: true,
+        mozSystemGroup: true,
+        passive: true,
+      });
+    }
+    this.#restore = stop;
+    attempt();
+  }
+
   didDestroy() {
+    this.#restore?.();
     this.#hints?.destroy();
   }
 
   receiveMessage({ name, data }) {
     switch (name) {
-      case "Scroll":
-        this.#scroll(data.command, data.count);
+      case "Run":
+        this.#run(data);
+        break;
+      case "GetScrollPosition": {
+        let scroller = this.#getScroller() ?? this.document.documentElement;
+        let { scrollLeft, scrollTop } = scroller;
+        return { scrollLeft, scrollTop };
+      }
+      case "SetScrollPosition":
+        this.#restorePosition(data);
         break;
       case "CollectHints":
         if (this.#isCancelling) {
@@ -85,7 +161,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.#hints = new lazy.SurfingkeysHints(this.contentWindow, () =>
           this.#cancelHints()
         );
-        return this.#hints.collect();
+        return this.#hints.collect(data.filter);
       case "ShowHints":
         this.#hints?.show(data.labels);
         break;
@@ -94,8 +170,10 @@ export class SurfingkeysChild extends JSWindowActorChild {
         break;
       case "ActivateHint": {
         let hints = this.#hints;
-        this.#endHints();
-        hints?.activate(data.index, data.where);
+        if (!data.isMultiple) {
+          this.#endHints();
+        }
+        hints?.activate(data.index, data.action);
         break;
       }
       case "HideHints":
@@ -118,12 +196,22 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
 
     let sequence = this.#getSequence();
+    if (this.#isPassingThrough) {
+      if (sequence.isEscape(keyFromEvent(event))) {
+        this.#consumeKeyDown(event);
+        this.#isPassingThrough = false;
+      }
+      return;
+    }
     let isBusy = this.#isHinting || sequence.pending;
     if (!isBusy && this.#isHandledByAddon()) {
       return;
     }
     let key = keyFromEvent(event);
     if (this.#isTyping(event)) {
+      if (sequence.typed) {
+        this.sendAsyncMessage("Typed", { typed: "" });
+      }
       sequence.reset();
       if (this.#isHinting) {
         this.#cancelHints();
@@ -150,7 +238,11 @@ export class SurfingkeysChild extends JSWindowActorChild {
       return;
     }
 
+    let hadTyped = !!sequence.typed;
     let result = sequence.feed(key);
+    if (hadTyped || sequence.typed) {
+      this.sendAsyncMessage("Typed", { typed: sequence.typed });
+    }
     if (!result) {
       return;
     }
@@ -158,14 +250,43 @@ export class SurfingkeysChild extends JSWindowActorChild {
     if (!result.command) {
       return;
     }
-    if (Object.hasOwn(SCROLL_COMMANDS, result.command)) {
-      this.#scroll(result.command, result.count, event.repeat);
+    if (isPageCommand(result.command)) {
+      this.#run(result, event.repeat);
       return;
     }
     // Hint labels can only be typed once the parent has collected the elements,
     // but the keys belong to them from here on.
     this.#isHinting = Object.hasOwn(HINT_COMMANDS, result.command);
     this.sendAsyncMessage("Command", result);
+  }
+
+  #run({ command, count }, isRepeat) {
+    if (Object.hasOwn(SCROLL_COMMANDS, command)) {
+      this.#scroll(command, count, isRepeat);
+      return;
+    }
+    this.#getSequence();
+    let { previousPage, nextPage } = this.#options;
+    switch (command) {
+      case "focusInput":
+        lazy.focusInput(this.contentWindow);
+        break;
+      case "nextPage":
+        lazy.followLink(this.contentWindow, "next", nextPage);
+        break;
+      case "previousPage":
+        lazy.followLink(this.contentWindow, "prev", previousPage);
+        break;
+      case "passThrough":
+        this.#isPassingThrough = true;
+        break;
+      case "passThroughOnce":
+        this.#isPassingThrough = true;
+        this.contentWindow.setTimeout(() => {
+          this.#isPassingThrough = false;
+        }, PASS_THROUGH_MS);
+        break;
+    }
   }
 
   #getSequence() {
@@ -260,7 +381,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #scroll(command, count, isRepeat = false) {
     this.#getSequence();
     let { scrollStepSize, smoothScroll } = this.#options;
-    let { lines, pages, isHorizontal } = SCROLL_COMMANDS[command];
+    let { lines, pages, isHorizontal, isRatio } = SCROLL_COMMANDS[command];
     let scroller = this.#getScroller(isHorizontal);
     if (!scroller) {
       return;
@@ -270,6 +391,10 @@ export class SurfingkeysChild extends JSWindowActorChild {
     let distance =
       clampCount(count) * (lines ? lines * scrollStepSize : pages * page);
     let position = isHorizontal ? "scrollLeft" : "scrollTop";
+    if (isRatio) {
+      distance =
+        (clampCount(count) / 100) * scroller.scrollTopMax - scroller.scrollTop;
+    }
     let target = Math.min(
       Math.max(scroller[position] + distance, scroller[`${position}Min`]),
       scroller[`${position}Max`]
@@ -302,7 +427,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
    * Finds what to scroll: an ancestor of the focused element, the document, or
    * the largest scrollable element.
    *
-   * @param {boolean} isHorizontal
+   * @param {boolean} [isHorizontal]
    * @returns {?Element}
    */
   #getScroller(isHorizontal) {

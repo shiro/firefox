@@ -64,3 +64,29 @@ add_task(async function test_remap_sync() {
     is(keymap.gg, "scrollTop", "Other mappings are kept");
   });
 });
+
+add_task(async function test_containers() {
+  let { extension } = WebExtensionPolicy.getByID(ADDON_ID);
+  ok(
+    !extension.hasPermission("contextualIdentities"),
+    "The add-on doesn't turn containers on"
+  );
+  let view = [...extension.views].find(v => v.viewType == "background");
+  let get = () =>
+    SpecialPowers.spawn(view.xulBrowser, [], async () =>
+      JSON.stringify(
+        await content.wrappedJSObject.browser.surfingkeysNative.getContainers()
+      )
+    );
+  await SpecialPowers.pushPrefEnv({
+    set: [["privacy.userContext.enabled", true]],
+  });
+  let containers = JSON.parse(await get());
+  ok(containers.length, "It lists the containers");
+  let { cookieStoreId, name } = containers[0];
+  ok(name && cookieStoreId.startsWith("firefox-container-"), cookieStoreId);
+  await SpecialPowers.pushPrefEnv({
+    set: [["privacy.userContext.enabled", false]],
+  });
+  is(await get(), "[]", "It lists none if they are off");
+});
