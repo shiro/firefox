@@ -1,0 +1,72 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this file,
+ * You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+"use strict";
+
+/* globals ExtensionAPI, ExtensionUtils */
+
+const { ExtensionPermissions } = ChromeUtils.importESModule(
+  "resource://gre/modules/ExtensionPermissions.sys.mjs"
+);
+const { Surfingkeys } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs"
+);
+
+const { ExtensionError } = ExtensionUtils;
+
+const FILE_PERMISSION = "internal:fileSchemeAllowed";
+
+this.surfingkeysNative = class extends ExtensionAPI {
+  // Lets content scripts run on file: pages. Users give other add-ons this
+  // permission in about:addons, where this one is not listed.
+  onStartup() {
+    let { extension } = this;
+    if (!extension.hasPermission(FILE_PERMISSION)) {
+      ExtensionPermissions.add(
+        extension.id,
+        { permissions: [FILE_PERMISSION], origins: [] },
+        extension
+      ).catch(console.error);
+    }
+  }
+
+  getAPI(context) {
+    let { tabManager } = context.extension;
+    return {
+      surfingkeysNative: {
+        async setConfig(config) {
+          Surfingkeys.setConfig(config);
+        },
+
+        async runCommand(tabId, command, count) {
+          Surfingkeys.runInTab(tabManager.get(tabId).nativeTab, command, count);
+        },
+
+        async getConfigFile() {
+          return Surfingkeys.configFileURL;
+        },
+
+        async setConfigFile(location) {
+          try {
+            return Surfingkeys.setConfigFile(location);
+          } catch (ex) {
+            throw new ExtensionError(`${location} is not a full path`);
+          }
+        },
+
+        async readConfigFile(url) {
+          try {
+            return await Surfingkeys.readConfigFile(url);
+          } catch (ex) {
+            throw new ExtensionError(ex.message);
+          }
+        },
+
+        async getDefaultSearch(isPrivate) {
+          return Surfingkeys.getDefaultSearch(isPrivate);
+        },
+      },
+    };
+  }
+};

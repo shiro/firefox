@@ -18,9 +18,21 @@ python3 browser/extensions/surfingkeys/update.py ../Surfingkeys --rev <commit>
 ```
 
 The script exports that commit, applies `patches/*.patch`, builds it, changes the
-manifest (add-on id, `mozillaAddons` permission) and replaces
+manifest (add-on id, `mozillaAddons` permission, experiment API) and replaces
 `extension/`. Surfingkeys has no lockfile, so a rebuild of the same commit can
 pick up newer libraries.
 
 If a patch no longer applies, fix it in a checkout and write it back with
 `git diff > browser/extensions/surfingkeys/patches/<name>.patch`.
+
+## What the patch changes
+
+`patches/0001-connect-to-the-native-layer.patch`, with the experiment API in
+`experiment-apis/`:
+
+- claims the keys of a page and passes the key configuration to
+  `browser/components/surfingkeys/`, see the README there
+- adds `api.nativeCommand`
+- loads settings from a local file, which Firefox lets no add-on do by itself
+- makes the default search engine of Firefox the one of the omnibar
+- doesn't fetch an icon from each search engine when the omnibar is first shown
