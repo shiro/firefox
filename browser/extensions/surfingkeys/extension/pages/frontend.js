@@ -31972,16 +31972,10 @@ function SearchEngine(omnibar, front) {
         const searchEngineIcon = localStorage.getItem(searchEngineIconStorageKey);
         if (searchEngineIcon) {
             self.aliases[message.alias].prompt = `<img src="${searchEngineIcon}" alt="${message.prompt}" style="width: 20px;" />`;
-        } else if (front.topOrigin.startsWith("http")){
-            let iconUrl;
-            if (message.options?.favicon_url) {
-              iconUrl = new URL(message.options.favicon_url);
-            } else {
-              iconUrl = new URL(message.url);
-              iconUrl.pathname = "favicon.ico";
-              iconUrl.search = "";
-              iconUrl.hash = "";
-            }
+        } else if (message.options?.favicon_url && front.topOrigin.startsWith("http")){
+            // Without an icon from the user the name is shown: a browser should not
+            // contact every search engine in the list on its own.
+            const iconUrl = new URL(message.options.favicon_url);
             (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_6__.RUNTIME)('requestImage', {
                 url: iconUrl.href,
             }, function(response) {

@@ -948,6 +948,12 @@ function request(url, onReady, headers, data, onException) {
     headers = headers || {};
     const CHARTSET_RE = /(?:charset|encoding)\s*=\s*['"]? *([\w\-]+)/i;
 
+    // Firefox lets no add-on fetch local files. The browser reads the one the user chose.
+    if (/^file:/i.test(url)) {
+        browser.surfingkeysNative.readConfigFile(url).then(onReady, onException);
+        return;
+    }
+
     fetch(url, {
         method: (data !== undefined) ? "POST" : "GET",
         headers,
@@ -4165,7 +4171,12 @@ __webpack_require__.r(__webpack_exports__);
 
 function loadRawSettings(keys, cb, defaultSet) {
     var rawSet = defaultSet || {};
-    chrome.storage.local.get(null, function(localSet) {
+    chrome.storage.local.get(null, async function(localSet) {
+        const configFile = await browser.surfingkeysNative.getConfigFile();
+        if (configFile) {
+            localSet.localPath = configFile;
+            localSet.showAdvanced = true;
+        }
         var localSavedAt = localSet.savedAt || 0;
         (0,_start_js__WEBPACK_IMPORTED_MODULE_0__.extendObject)(rawSet, localSet);
         var subset = (0,_start_js__WEBPACK_IMPORTED_MODULE_0__.getSubSettings)(rawSet, keys);
@@ -4197,7 +4208,23 @@ function _getContainerName(self, _response) {
     };
 }
 
+function registerNativeActions(self, _response) {
+    const native = browser.surfingkeysNative;
+    self.setNativeConfig = function (message) {
+        native.setConfig(message.config);
+    };
+    self.runNativeCommand = function (message, sender) {
+        native.runCommand(sender.tab.id, message.command, message.count);
+    };
+    self.getNativeSearch = function (message, sender, sendResponse) {
+        native.getDefaultSearch(!!sender.tab?.incognito).then((engine) => {
+            _response(message, sendResponse, { engine });
+        });
+    };
+}
+
 function _getContainers(self, _response) {
+    registerNativeActions(self, _response);
     return function (message, sender, sendResponse){
         browser.contextualIdentities.query({}).then(function(containers){
             _response(message, sendResponse, {

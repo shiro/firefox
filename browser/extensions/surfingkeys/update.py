@@ -29,6 +29,17 @@ UPSTREAM_URL = "https://github.com/brookhong/Surfingkeys"
 
 ADDON_ID = "surfingkeys@builtin"
 EXTRA_PERMISSIONS = ["mozillaAddons"]
+EXPERIMENT_APIS = {
+    "surfingkeysNative": {
+        "schema": "experiment-apis/schema.json",
+        "parent": {
+            "scopes": ["addon_parent"],
+            "script": "experiment-apis/api.js",
+            "events": ["startup"],
+            "paths": [["surfingkeysNative"]],
+        },
+    }
+}
 
 
 def run(*args, **kwargs):
@@ -67,6 +78,7 @@ def build(source, node_modules):
 def update_manifest(path):
     manifest = json.loads(path.read_text(encoding="utf-8"))
     manifest["browser_specific_settings"] = {"gecko": {"id": ADDON_ID}}
+    manifest["experiment_apis"] = EXPERIMENT_APIS
     manifest["permissions"] += [
         p for p in EXTRA_PERMISSIONS if p not in manifest["permissions"]
     ]

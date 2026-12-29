@@ -1347,6 +1347,9 @@ pref("browser.ctrlTab.sortByRecentlyUsed", false);
 // Only relevant when browser.ctrlTab.sortByRecentlyUsed is true.
 pref("browser.ctrlTab.maxPreviews", 7);
 
+// Handle the core Surfingkeys commands where its content script can't run.
+pref("browser.surfingkeys.enabled", true);
+
 // By default, do not export HTML at shutdown.
 // If true, at shutdown the bookmarks in your menu and toolbar will
 // be exported as HTML to the bookmarks.html file.
