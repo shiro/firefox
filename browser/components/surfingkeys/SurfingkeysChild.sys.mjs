@@ -9,13 +9,15 @@ import {
   EXTERNAL_ADDON_IDS,
   HINT_COMMANDS,
   KeySequence,
+  PROMPT_COMMANDS,
   RUN_VARIABLE,
-  SCROLL_COMMANDS,
+  SCROLL_SHARED_DATA,
   buildKeymap,
   buildVisualKeymap,
   getVisualKey,
   isAddonCommand,
   isPageCommand,
+  isScrollCommand,
   keyFromEvent,
   resolveSource,
   sanitizeConfig,
@@ -74,11 +76,11 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #isCancelling = false;
   #isHinting = false;
   #isPassingThrough = false;
-  // Until when keys belong to the prompt that the parent is opening.
   #keptField = null;
   // The key that is down.
   #key = null;
   #prompt = 0;
+  // Until when keys belong to what the parent is opening, see PROMPT_COMMANDS.
   #promptDeadline = 0;
   #restore = null;
   #options = null;
@@ -240,6 +242,9 @@ export class SurfingkeysChild extends JSWindowActorChild {
       case "ClearFind":
         this.#endPrompt(data.prompt);
         this.visual.clear();
+        break;
+      case "EndPrompt":
+        this.#endPrompt(data.prompt);
         break;
       case "FindNext":
         this.#getSequence();
@@ -413,7 +418,14 @@ export class SurfingkeysChild extends JSWindowActorChild {
         .catch(console.error);
       return;
     }
+    if (this.#isScrollingBrowser && isScrollCommand(command)) {
+      this.sendAsyncMessage("Command", { command, count, key: this.#key });
+      return;
+    }
     if (isPageCommand(command)) {
+      if (/ScrollArea$/.test(command) && this.#isScrollingBrowser) {
+        this.sendAsyncMessage("EndBrowserScroll");
+      }
       gLast = { command, count, time: Date.now() };
       this.#run(result);
       return;
@@ -421,7 +433,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
     // Hint labels can only be typed once the parent has collected the elements,
     // but the keys belong to them from here on.
     this.#isHinting = Object.hasOwn(HINT_COMMANDS, command);
-    if (command == "find") {
+    if (PROMPT_COMMANDS.has(command)) {
       this.#promptDeadline = Date.now() + PROMPT_MS;
       result.prompt = ++this.#prompt;
     }
@@ -432,6 +444,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
       result.text = selection.toString().slice(0, MAX_TEXT_LENGTH);
     }
     this.sendAsyncMessage("Command", result);
+  }
+
+  // Whether the user has chosen an area of the browser window to scroll.
+  get #isScrollingBrowser() {
+    return !!sharedData
+      .get(SCROLL_SHARED_DATA)
+      ?.includes(this.browsingContext.browserId);
   }
 
   // Keys are faster than messages, so that the next prompt can be on its way.
@@ -496,7 +515,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
 
   #run({ command, count }) {
     this.#getSequence();
-    if (Object.hasOwn(SCROLL_COMMANDS, command)) {
+    if (isScrollCommand(command)) {
       this.scroller.scroll(command, count, this.#options, this.#key);
       return;
     }
@@ -658,3 +677,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
     this.#isHinting = false;
   }
 }
+
+/**
+ * See SurfingkeysPopupParent.
+ */
+export class SurfingkeysPopupChild extends SurfingkeysChild {}

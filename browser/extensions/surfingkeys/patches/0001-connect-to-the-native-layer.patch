@@ -222,10 +222,10 @@ index 4428c6a..4a7b3af 100644
  
      dispatchSKEvent('defaultSettingsLoaded', {normal, api});
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..18bdb74 100644
+index 509c280..b818704 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,430 @@
+@@ -1,3 +1,437 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -589,7 +589,8 @@ index 509c280..18bdb74 100644
 +}
 +
 +/*
-+ * Surfingkeys has these only for Chrome.
++ * Surfingkeys has these only for Chrome, or not at all. The keys for scrollable areas are
++ * moved: "sf" and "ss" are for the page, and with ";" for the browser, like "f" and ";f".
 + */
 +const BROWSER_KEYS = [
 +    ["ga", "#12List the about: pages", "openAboutPages"],
@@ -601,11 +602,17 @@ index 509c280..18bdb74 100644
 +    ["yd", "#7Copy current downloading URL", "copyDownloads"],
 +    [";i", "#12Inspect an element", "inspectElement"],
 +    [";I", "#12Open or close DevTools", "toggleDevTools"],
++    [";f", "#1Click a control of the browser window", "hintBrowser"],
++    ["sf", "#2Choose the area to scroll", "hintScrollArea"],
++    ["ss", "#2Scroll the first area again", "resetScrollArea"],
++    [";sf", "#2Choose an area of the browser window to scroll", "hintBrowserScrollArea"],
++    [";ss", "#2Scroll the first area of the browser window again", "resetBrowserScrollArea"],
 +];
 +
 +document.addEventListener(skEventName("defaultSettingsLoaded"), ({ detail }) => {
 +    const { api } = detail;
 +    normal = detail.normal;
++    [";fs", "cs", "cS"].forEach((keys) => api.unmap(keys));
 +    for (const [keys, annotation, name] of BROWSER_KEYS) {
 +        api.mapkey(keys, annotation, nativeCommand(name));
 +    }

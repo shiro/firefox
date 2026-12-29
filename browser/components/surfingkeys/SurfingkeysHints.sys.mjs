@@ -48,6 +48,14 @@ const DEVTOOLS_CONTROLS = [
   ".arrow",
 ].join(",");
 
+// The same for the browser window.
+const BROWSER_CONTROLS = ["menubar > menu", ".tabbrowser-tab"].join(",");
+
+// Popups are searched by themselves, and "x" closes tabs.
+const BROWSER_EXCLUDED =
+  "panel, menupopup, tooltip, .tabbrowser-tab .tab-close-button";
+const PANEL_EXCLUDED = "menupopup, tooltip";
+
 const FILTERS = {
   links: "a[href]",
   columns: "table > * > tr:first-child > *, table > tr:first-child > *",
@@ -79,6 +87,9 @@ const MOUSE_EVENTS = [
   "mouseup",
   "click",
 ];
+
+const PANEL_HOST_STYLE =
+  "position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;";
 
 const HOVER_EVENTS = ["pointerover", "mouseover", "mouseenter"];
 
@@ -130,7 +141,7 @@ export function isEditable(node) {
 /**
  * Iterates over the elements of a tree, including those in open shadow roots.
  *
- * @param {Document|ShadowRoot} root
+ * @param {Document|ShadowRoot|Element} root
  * @yields {Element}
  */
 export function* iterateElements(root) {
@@ -144,6 +155,39 @@ export function* iterateElements(root) {
 
 function parentOf(element) {
   return element.parentElement ?? element.getRootNode().host ?? null;
+}
+
+/**
+ * Like closest, but also out of shadow roots.
+ *
+ * @param {Element} element
+ * @param {string} selector
+ * @returns {boolean}
+ */
+export function isInside(element, selector) {
+  for (let node = element; node; node = parentOf(node)) {
+    if (node.matches(selector)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// XUL elements such as toolbar buttons only have the attribute.
+function isDisabled(element) {
+  return (
+    element.disabled ||
+    (element.namespaceURI == XUL_NS &&
+      element.getAttribute("disabled") == "true")
+  );
+}
+
+/**
+ * @param {Element} root
+ * @returns {boolean} Whether there is something in it to click.
+ */
+export function containsControl(root) {
+  return iterateElements(root).some(element => element.matches(CLICKABLE));
 }
 
 function isTextField(element) {
@@ -207,7 +251,6 @@ export function followLink(window, rel, pattern) {
  * @param {string} action See HINT_COMMANDS.
  */
 export function click(target, action) {
-  let window = target.documentGlobal;
   if (target.namespaceURI == XUL_NS) {
     target.focus();
     if (target.localName == "menulist") {
@@ -223,6 +266,17 @@ export function click(target, action) {
       return;
     }
   }
+  pressMouse(target, action);
+}
+
+/**
+ * Sends the events of a click or of hovering, without moving the focus.
+ *
+ * @param {Element} target
+ * @param {string} action See HINT_COMMANDS.
+ */
+export function pressMouse(target, action) {
+  let window = target.documentGlobal;
   let isInTab =
     (action == "background" || action == "foreground") &&
     target.closest("a[href]");
@@ -281,12 +335,33 @@ export class SurfingkeysHints {
   #isClicking = false;
   #labels = [];
   #onDismiss;
+  #panel;
   #targets = [];
   #window;
 
-  constructor(window, onDismiss) {
+  /**
+   * @param {Window} window
+   * @param {() => void} onDismiss
+   * @param {XULPopupElement} [panel]
+   *   An open panel of the window, to label what is in there instead.
+   */
+  constructor(window, onDismiss, panel = null) {
     this.#window = window;
     this.#onDismiss = onDismiss;
+    this.#panel = panel;
+  }
+
+  // What the labels can cover. A panel can reach out of its window.
+  get #bounds() {
+    let { innerWidth, innerHeight } = this.#window;
+    return (
+      this.#panel?.getBoundingClientRect() ?? {
+        left: 0,
+        top: 0,
+        right: innerWidth,
+        bottom: innerHeight,
+      }
+    );
   }
 
   /**
@@ -327,25 +402,27 @@ export class SurfingkeysHints {
 
   #findClickable(filter) {
     let clickable = CLICKABLE;
+    let isBrowser = filter == "browser";
     // Whatever a page would get, and more.
-    if (filter == "devtools") {
-      clickable += `,${DEVTOOLS_CONTROLS}`;
+    if (isBrowser || filter == "devtools") {
+      clickable += `,${isBrowser ? BROWSER_CONTROLS : DEVTOOLS_CONTROLS}`;
       filter = undefined;
     }
     let window = this.#window;
-    let { innerWidth, innerHeight } = window;
+    let bounds = this.#bounds;
+    let excluded = this.#panel ? PANEL_EXCLUDED : BROWSER_EXCLUDED;
     let isInspecting = filter == "elements";
     let controls = new Set();
     let pointers = new Set();
-    for (let element of iterateElements(window.document)) {
+    for (let element of iterateElements(this.#panel ?? window.document)) {
       let rect = getRect(element);
       if (
         rect.width <= MIN_SIZE ||
         rect.height <= MIN_SIZE ||
-        rect.bottom <= 0 ||
-        rect.right <= 0 ||
-        rect.top >= innerHeight ||
-        rect.left >= innerWidth
+        rect.bottom <= bounds.top ||
+        rect.right <= bounds.left ||
+        rect.top >= bounds.bottom ||
+        rect.left >= bounds.right
       ) {
         continue;
       }
@@ -359,7 +436,9 @@ export class SurfingkeysHints {
       if (
         (!isControl && !style.cursor.startsWith("pointer")) ||
         style.visibility != "visible" ||
-        (!isInspecting && (element.disabled || element.closest("[inert]"))) ||
+        (!isInspecting &&
+          (isDisabled(element) || element.closest("[inert]"))) ||
+        (isBrowser && isInside(element, excluded)) ||
         !this.#isOnTop(element, rect)
       ) {
         continue;
@@ -391,7 +470,31 @@ export class SurfingkeysHints {
     return [...controls, ...pointers];
   }
 
+  // Nothing in a panel can be found by its position.
+  #isInView(element, rect) {
+    let x = rect.left + rect.width / 2;
+    let y = rect.top + rect.height / 2;
+    for (
+      let node = parentOf(element);
+      node && node != this.#panel;
+      node = parentOf(node)
+    ) {
+      let { overflowX, display } = this.#window.getComputedStyle(node);
+      if (overflowX == "visible" || display == "contents") {
+        continue;
+      }
+      let area = node.getBoundingClientRect();
+      if (x < area.left || x > area.right || y < area.top || y > area.bottom) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   #isOnTop(element, rect) {
+    if (this.#panel) {
+      return this.#isInView(element, rect);
+    }
     let x = Math.min(
       Math.max(rect.left + rect.width / 2, 0),
       this.#window.innerWidth - 1
@@ -434,7 +537,8 @@ export class SurfingkeysHints {
   }
 
   /**
-   * Draws the labels in anonymous content, which page scripts can't see.
+   * Draws the labels in anonymous content, which page scripts can't see. That
+   * is below all panels, so theirs are inside of them.
    *
    * @param {string[]} labels
    */
@@ -443,16 +547,27 @@ export class SurfingkeysHints {
       return;
     }
     let { document } = this.#window;
-    this.#content = document.insertAnonymousContent();
+    let root;
+    if (this.#panel) {
+      this.#content = document.createElement("div");
+      this.#content.className = "surfingkeys-hints";
+      this.#content.style.cssText = PANEL_HOST_STYLE;
+      root = this.#content.attachShadow({ mode: "open" });
+      this.#panel.append(this.#content);
+      this.#panel.addEventListener("popuphiding", this);
+    } else {
+      this.#content = document.insertAnonymousContent();
+      ({ root } = this.#content);
+    }
     // The page's CSP applies to style elements in here, but not to this.
     let sheet = new this.#window.CSSStyleSheet();
     sheet.replaceSync(STYLE);
-    this.#content.root.adoptedStyleSheets.push(sheet);
+    root.adoptedStyleSheets.push(sheet);
     this.#labels = this.#targets.map((target, index) => {
       let node = document.createElement("div");
       let label = { node, target, text: labels[index] };
       node.textContent = label.text;
-      this.#content.root.append(node);
+      root.append(node);
       return label;
     });
     this.#place();
@@ -462,7 +577,11 @@ export class SurfingkeysHints {
   }
 
   handleEvent(event) {
-    if (event.type == "scroll" || event.type == "resize") {
+    if (event.type == "popuphiding") {
+      if (event.target == this.#panel) {
+        this.#onDismiss();
+      }
+    } else if (event.type == "scroll" || event.type == "resize") {
       this.#place();
     } else if (event.isTrusted && !this.#isClicking) {
       this.#onDismiss();
@@ -470,24 +589,31 @@ export class SurfingkeysHints {
   }
 
   #place() {
-    let { innerWidth, innerHeight } = this.#window;
+    let bounds = this.#bounds;
+    let origin = this.#panel
+      ? this.#content.getBoundingClientRect()
+      : { left: 0, top: 0 };
     let taken = new Set();
     for (let { node, target } of this.#labels) {
       let rect = getRect(target);
       let isVisible =
-        rect.bottom > 0 &&
-        rect.right > 0 &&
-        rect.top < innerHeight &&
-        rect.left < innerWidth;
+        rect.bottom > bounds.top &&
+        rect.right > bounds.left &&
+        rect.top < bounds.bottom &&
+        rect.left < bounds.right;
       node.style.display = isVisible ? "" : "none";
-      let left = Math.round(Math.min(Math.max(rect.left, 0), innerWidth - 24));
-      let top = Math.round(Math.min(Math.max(rect.top, 0), innerHeight - 14));
+      let left = Math.round(
+        Math.min(Math.max(rect.left, bounds.left), bounds.right - 24)
+      );
+      let top = Math.round(
+        Math.min(Math.max(rect.top, bounds.top), bounds.bottom - 14)
+      );
       while (isVisible && taken.has(`${left},${top}`)) {
         left += 12;
       }
       taken.add(`${left},${top}`);
-      node.style.left = `${left}px`;
-      node.style.top = `${top}px`;
+      node.style.left = `${left - origin.left}px`;
+      node.style.top = `${top - origin.top}px`;
     }
   }
 
@@ -543,7 +669,11 @@ export class SurfingkeysHints {
     for (let type of LISTENED_EVENTS) {
       this.#window.removeEventListener(type, this, LISTENER_OPTIONS);
     }
-    if (this.#content) {
+    if (this.#panel) {
+      this.#panel.removeEventListener("popuphiding", this);
+      this.#content?.remove();
+      this.#content = null;
+    } else if (this.#content) {
       try {
         this.#window.document.removeAnonymousContent(this.#content);
       } catch {}

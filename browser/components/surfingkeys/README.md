@@ -16,6 +16,7 @@ Vim-like keys that work in every tab, built from two layers:
 | `SurfingkeysChild.sys.mjs` | Decides on each key in the focused document |
 | `SurfingkeysScroll.sys.mjs` | Scrolls a document, finds and chooses its scrollable areas |
 | `SurfingkeysHints.sys.mjs` | Finds, labels and clicks elements in one document |
+| `SurfingkeysWindowHints.sys.mjs` | Hints on the browser window (`;f`), and what those of DevTools share with them |
 | `SurfingkeysParent.sys.mjs` | Validates messages, runs hints across frames |
 | `Surfingkeys.sys.mjs` | Entry point: stored configuration, keys without a page, tab history |
 | `SurfingkeysCommands.sys.mjs` | What each command does in the browser window |
@@ -86,9 +87,43 @@ scroll snapping use the browser's own smooth scrolling, since each step would sn
 back. `general.smoothScroll` and the setting for reduced motion count, and so do
 `scrollStepSize`, `smoothScroll` and `scrollFriction` from the user's settings.
 
-An area is scrolled if the user has chosen it with `cs` or `;fs`, until they click or
+An area is scrolled if the user has chosen it with `sf`, until they click or
 move the focus elsewhere or the area goes away. Otherwise it is the one around the
 focus or the last click, then the document, then the largest area.
+
+## Hints on the browser window
+
+`;f` (`hintBrowser`) labels the controls of the window itself, as `f` does for the
+page: toolbar buttons, those of add-ons and in the URL bar, tabs, bookmarks, the
+sidebar and open panels. The page keeps the focus, unless a field is chosen. `api.map` and `api.unmap`
+change the key like any other.
+
+- `WindowKeys` takes all keys of the window while there are labels, so they never
+  reach the page. Keys typed before that are sent back by the document, as for the
+  prompt of the search, see `PROMPT_COMMANDS`.
+- While a panel is open that a click elsewhere would close, such as the menu, only that
+  one gets labels. A prompt that stays, such as one for a permission, gets them along
+  with the window. The key also works while a panel has the focus, if that is not a field.
+- Labels of the window can't cover panels, so those of a panel are elements in it.
+- The popup of an add-on is a document in another process. It has the actor
+  `SurfingkeysPopup`, which only does hints and scrolling and doesn't listen to keys.
+- Menus, which have keys of their own, and sidebars of add-ons get no labels.
+- The close buttons of tabs have no label. DevTools has its own hints, on `f`, and
+  in its Inspector `;f` is `pseudoClass:focus`.
+
+The list of extensions and the popup of an add-on get the scroll keys as soon as they
+open, so `j` and the like need no `;sf` there.
+
+`;sf` (`hintBrowserScrollArea`) chooses an area of the window to scroll, such as a
+panel, the sidebar or the tabs, as `sf` does in the page. The keys that scroll are then
+for that area, until `sf` or `ss`, a click elsewhere, another tab or the end of the area.
+`;ss` (`resetBrowserScrollArea`) chooses the first area of the window, as `ss` does in the
+page: the one that `;sf` would label first. The document still matches the keys. It learns
+from shared data that it has to pass on the command. Lists that are a XUL `tree`, such as
+the bookmarks in the sidebar, can't be chosen.
+
+In Surfingkeys, `;fs` chooses an area, `cs` the next one and `cS` the first one. Here they
+are `sf`, no key (`nextScrollArea`) and `ss`, which was a search with the alias `s`.
 
 ## Find and visual mode
 
@@ -422,6 +457,9 @@ It runs without the user's settings code, and web pages can't see it.
   1 to 100. A command also needs a real key press that the parent has seen in the
   selected tab of the active window; each press is good for one message.
 - Events from page scripts are ignored through `isTrusted`.
+- Hints on the browser window can reach buttons such as those of a permission prompt.
+  A key that a document sends back for them only counts if the parent has itself seen
+  the user type it within the last second.
 - Hint labels are anonymous content, which pages can't observe.
 - A command from a content process that needs a text, such as the name of a mark, gets
   one key from it at most, or 2000 characters to search for or to translate.

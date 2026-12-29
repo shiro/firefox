@@ -13403,7 +13403,8 @@ function useNativeHelp(front) {
 }
 
 /*
- * Surfingkeys has these only for Chrome.
+ * Surfingkeys has these only for Chrome, or not at all. The keys for scrollable areas are
+ * moved: "sf" and "ss" are for the page, and with ";" for the browser, like "f" and ";f".
  */
 const BROWSER_KEYS = [
     ["ga", "#12List the about: pages", "openAboutPages"],
@@ -13415,11 +13416,17 @@ const BROWSER_KEYS = [
     ["yd", "#7Copy current downloading URL", "copyDownloads"],
     [";i", "#12Inspect an element", "inspectElement"],
     [";I", "#12Open or close DevTools", "toggleDevTools"],
+    [";f", "#1Click a control of the browser window", "hintBrowser"],
+    ["sf", "#2Choose the area to scroll", "hintScrollArea"],
+    ["ss", "#2Scroll the first area again", "resetScrollArea"],
+    [";sf", "#2Choose an area of the browser window to scroll", "hintBrowserScrollArea"],
+    [";ss", "#2Scroll the first area of the browser window again", "resetBrowserScrollArea"],
 ];
 
 document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("defaultSettingsLoaded"), ({ detail }) => {
     const { api } = detail;
     normal = detail.normal;
+    [";fs", "cs", "cS"].forEach((keys) => api.unmap(keys));
     for (const [keys, annotation, name] of BROWSER_KEYS) {
         api.mapkey(keys, annotation, nativeCommand(name));
     }

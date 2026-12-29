@@ -1080,6 +1080,21 @@ let JSWINDOWACTORS = {
     safeForUntrustedWebProcess: true,
   },
 
+  SurfingkeysPopup: {
+    parent: {
+      esModuleURI:
+        "moz-src:///browser/components/surfingkeys/SurfingkeysParent.sys.mjs",
+    },
+    child: {
+      esModuleURI:
+        "moz-src:///browser/components/surfingkeys/SurfingkeysChild.sys.mjs",
+    },
+    allFrames: true,
+    messageManagerGroups: ["webext-browsers"],
+    enablePreference: "browser.surfingkeys.enabled",
+    safeForUntrustedWebProcess: true,
+  },
+
   SwitchDocumentDirection: {
     child: {
       esModuleURI: "resource:///actors/SwitchDocumentDirectionChild.sys.mjs",

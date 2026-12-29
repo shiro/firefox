@@ -405,6 +405,14 @@ export const SurfingkeysUrlbar = {
     popup.panel.openPopup(gURLBar, "bottomleft topleft");
   },
 
+  /**
+   * @param {XULPopupElement} panel
+   * @returns {boolean}
+   */
+  isEditor(panel) {
+    return !!this._editor && this._editor.popup.panel == panel;
+  },
+
   get editedText() {
     return this._editor?.text ?? "";
   },
