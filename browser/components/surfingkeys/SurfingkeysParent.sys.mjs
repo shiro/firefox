@@ -125,6 +125,7 @@ export class HintSession {
     for (let { actor, first, count } of this.#frames) {
       this.#send(actor, "ShowHints", {
         labels: this.#labels.slice(first, first + count),
+        first,
       });
     }
     this.#isReady = true;

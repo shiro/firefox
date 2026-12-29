@@ -16,7 +16,7 @@ Vim-like keys that work in every tab, built from two layers:
 | `SurfingkeysChild.sys.mjs` | Decides on each key in the focused document |
 | `SurfingkeysScroll.sys.mjs` | Scrolls a document, finds and chooses its scrollable areas |
 | `SurfingkeysHints.sys.mjs` | Finds, labels and clicks elements in one document |
-| `SurfingkeysLabels.sys.mjs` | Keeps the labels of all hints from covering each other |
+| `SurfingkeysLabels.sys.mjs` | Keeps the labels of all hints from covering each other, colors the areas to scroll |
 | `SurfingkeysWindowHints.sys.mjs` | Hints on the browser window (`;f`), and what those of DevTools share with them |
 | `SurfingkeysParent.sys.mjs` | Validates messages, runs hints across frames |
 | `Surfingkeys.sys.mjs` | Entry point: stored configuration, keys without a page, tab history |
@@ -92,9 +92,11 @@ An area is scrolled if the user has chosen it with `sf`, until they click or
 move the focus elsewhere or the area goes away. Otherwise it is the one around the
 focus or the last click, then the document, then the largest area.
 
-Labels of hints that would cover each other move apart. `placeLabels` does this for all
-hints, but only within one document: a label of the page can still cover one of a frame
-in it.
+While `sf` or `;sf` waits for a label, each area has a frame in a color of its own, with
+the label in its center. The area that is chosen flashes in the same color. Labels that
+would cover each other move apart, those of areas within their frame. `placeLabels` does
+this for all hints, but only within one document: a label of the page can still cover one
+of a frame in it.
 
 ## Hints on the browser window
 
