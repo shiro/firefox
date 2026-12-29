@@ -40,6 +40,19 @@ function setAddonStorage(settings) {
   });
 }
 
+function waitForFrames(browser) {
+  return SpecialPowers.spawn(
+    browser,
+    [],
+    () =>
+      new Promise(resolve =>
+        content.requestAnimationFrame(() =>
+          content.requestAnimationFrame(resolve)
+        )
+      )
+  );
+}
+
 async function withFocusedTab(url, task) {
   await BrowserTestUtils.withNewTab(url, async browser => {
     await SimpleTest.promiseFocus(browser);

@@ -231,6 +231,7 @@ export class SurfingkeysParent extends JSWindowActorParent {
           Surfingkeys.run(win, command, data.count, {
             argument: data.argument,
             last: data.last,
+            prompt: Number.isInteger(data.prompt) ? data.prompt : undefined,
             text: takesText(command) ? getText(data.text) : undefined,
           });
         } else {

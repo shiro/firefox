@@ -24,7 +24,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 /**
  * What runs in the parent process, with the window, a count and the key that
- * was typed after the command. See WINDOW_COMMANDS.
+ * was typed after the command or what else belongs to it. See WINDOW_COMMANDS.
  */
 export const COMMANDS = {
   previousTab: (win, count) => stepTab(win, -count),
@@ -121,7 +121,7 @@ export const COMMANDS = {
     }
   },
   zoomReset: win => win.FullZoom.reset(win.gBrowser.selectedBrowser),
-  find: win => lazy.SurfingkeysFind.open(win),
+  find: (win, count, prompt) => lazy.SurfingkeysFind.open(win, prompt),
   findNext: (win, count) => lazy.SurfingkeysFind.next(win, count),
   findPrevious: (win, count) => lazy.SurfingkeysFind.next(win, -count),
   goUp(win, count) {
