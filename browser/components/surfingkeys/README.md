@@ -94,6 +94,15 @@ none, `SurfingkeysUrlbar.sys.mjs` adds one to the user's own engines the first t
 key is used. It can be removed again in the settings for search. Functions that parse
 search suggestions only work in the omnibar.
 
+## Vim editor
+
+`<Ctrl-i>` in the URL bar edits its text with Vim keys, as in the omnibar. Enter,
+`:w` and `:wq` put the text back and show results for it, `:q` keeps the old text.
+`api.cmap("<Ctrl-e>", "<Ctrl-i>")` adds another key, and mappings from
+`api.aceVimMap` apply. The editor is the one bundled with the add-on, in a panel of the
+browser with `native-pages/urlbar-editor.html` from `browser/extensions/surfingkeys/`.
+It runs without the user's settings code, and web pages can't see it.
+
 ## Security
 
 - Messages from content processes can only name a known command, with a count from

@@ -63,10 +63,10 @@ index 43b2cef..9c712e7 100644
          method: (data !== undefined) ? "POST" : "GET",
          headers,
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..c823b33 100644
+index 509c280..60f5acc 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,227 @@
+@@ -1,3 +1,232 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -90,7 +90,7 @@ index 509c280..c823b33 100644
 +let defaultCodes, defaultKeysByCode, normal, front;
 +let hintCharacters, isSiteSpecific = false;
 +const siteRules = [];
-+const engines = {}, urlbarKeys = {};
++const engines = {}, urlbarKeys = {}, vimMap = [];
 +const nativeCommands = new Map();
 +
 +function nativeCommand(name) {
@@ -141,6 +141,7 @@ index 509c280..c823b33 100644
 +        sites: siteRules,
 +        engines,
 +        urlbarKeys,
++        vimMap,
 +        options: { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll },
 +    };
 +}
@@ -174,8 +175,8 @@ index 509c280..c823b33 100644
 +    }));
 +}
 +
-+function watchSearchAliases(api) {
-+    const { addSearchAlias, cmap } = api;
++function watchOmnibarSettings(api) {
++    const { aceVimMap, addSearchAlias, cmap } = api;
 +    api.addSearchAlias = (alias, prompt, url, ...rest) => {
 +        addSearchAlias(alias, prompt, url, ...rest);
 +        engines[alias] = { name: prompt, url };
@@ -190,6 +191,10 @@ index 509c280..c823b33 100644
 +            urlbarKeys[keys] = source;
 +        }
 +        cmap(keys, source, domain, annotation);
++    };
++    api.aceVimMap = (...mapping) => {
++        vimMap.push(mapping.filter((part) => part));
++        aceVimMap(...mapping);
 +    };
 +}
 +
@@ -256,7 +261,7 @@ index 509c280..c823b33 100644
 +        }
 +    }
 +    watchSiteMappings(api);
-+    watchSearchAliases(api);
++    watchOmnibarSettings(api);
 +    api.nativeCommand = nativeCommand;
 +    const { setCharacters } = api.Hints;
 +    api.Hints.setCharacters = (characters) => {
