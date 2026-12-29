@@ -27,12 +27,6 @@ add_setup(async function () {
   });
 });
 
-function closeTabsAfter(tab) {
-  while (gBrowser.tabs.at(-1) != tab) {
-    BrowserTestUtils.removeTab(gBrowser.tabs.at(-1));
-  }
-}
-
 // Types keys on a page and checks which search mode the URL bar then has.
 async function checkSearchMode(url, keys, expected, { newTab }) {
   await withFocusedTab(url, async browser => {

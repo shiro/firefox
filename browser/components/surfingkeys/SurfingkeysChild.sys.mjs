@@ -19,6 +19,7 @@ import {
   keyFromEvent,
   resolveSource,
   sanitizeConfig,
+  takesText,
   tokenize,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 
@@ -32,7 +33,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   SurfingkeysVisual:
     "moz-src:///browser/components/surfingkeys/SurfingkeysVisual.sys.mjs",
-  copy: "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   focusInput:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   followLink:
@@ -45,11 +45,15 @@ const { sharedData } = Services.cpmm;
 
 // As in Surfingkeys.
 const PASS_THROUGH_MS = 1000;
+const MAX_TEXT_LENGTH = 2000;
 // More than it takes to move the focus to the prompt.
 const PROMPT_MS = 500;
 // How often to try again to scroll a page that is still too short.
 const RESTORE_MS = 50;
 const RESTORE_CANCEL_EVENTS = ["keydown", "mousedown", "wheel", "touchstart"];
+
+// The last command that a document of this process ran by itself.
+let gLast = null;
 
 let gGeneration = 0;
 sharedData.addEventListener("change", event => {
@@ -392,6 +396,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
       return;
     }
     if (isPageCommand(command)) {
+      gLast = { command, count, time: Date.now() };
       this.#run(result);
       return;
     }
@@ -400,6 +405,12 @@ export class SurfingkeysChild extends JSWindowActorChild {
     this.#isHinting = Object.hasOwn(HINT_COMMANDS, command);
     if (command == "find") {
       this.#promptDeadline = Date.now() + PROMPT_MS;
+    }
+    if (command == "repeat") {
+      result.last = gLast;
+    } else if (takesText(command)) {
+      let selection = this.document.getSelection();
+      result.text = selection.toString().slice(0, MAX_TEXT_LENGTH);
     }
     this.sendAsyncMessage("Command", result);
   }
@@ -444,13 +455,8 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.contentWindow.focus();
         this.visual.enter(target, action == "select");
         break;
-      case "copyText":
-        lazy.copy(
-          this.contentWindow,
-          target.startContainer.data.slice(0, target.startOffset).trim()
-            ? target.toString()
-            : target.startContainer.data.trim()
-        );
+      case "container":
+        this.sendAsyncMessage("OpenLink", { url: target.href });
         break;
       default:
         hints?.activate(index, action);

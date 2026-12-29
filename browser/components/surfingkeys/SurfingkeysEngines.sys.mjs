@@ -181,6 +181,29 @@ export const SurfingkeysEngines = {
   },
 
   /**
+   * Opens the results for a text in a new tab.
+   *
+   * @param {Window} win
+   * @param {string} key
+   * @param {object} options
+   * @param {string} [options.text] What is in the clipboard counts without one.
+   * @param {boolean} [options.isOnSite] Whether to search on this site only.
+   */
+  async search(win, key, { text, isOnSite }) {
+    text ||= win.readFromClipboard();
+    if (isOnSite) {
+      text = `site:${URL.parse(win.gBrowser.currentURI.spec)?.hostname} ${text}`;
+    }
+    let engine = text && (await this.getEngine(win, key));
+    let submission = engine?.getSubmission(text);
+    if (submission) {
+      win.openTrustedLinkIn(submission.uri.spec, "tab", {
+        postData: submission.postData,
+      });
+    }
+  },
+
+  /**
    * Whether the browser itself does something with a word at the start.
    *
    * @param {string} word

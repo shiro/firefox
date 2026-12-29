@@ -54,6 +54,12 @@ function type(keys) {
   }
 }
 
+function closeTabsAfter(tab) {
+  while (gBrowser.tabs.at(-1) != tab) {
+    BrowserTestUtils.removeTab(gBrowser.tabs.at(-1));
+  }
+}
+
 // Resolves once the content process has handled the keys sent so far.
 function flushKeys(browser) {
   return SpecialPowers.spawn(browser, [], () => {});

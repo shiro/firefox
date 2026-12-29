@@ -59,6 +59,8 @@ add_task(async function test_file_from_pref() {
     is(getKeymap("https://example.org/").yy, undefined, "The site lacks it");
     is(keymap.oq, "searchWithInNewTab:q", "The key of a search alias");
     is(keymap[",o"], "searchWithInNewTab:q", "map from that key");
+    is(keymap.sq, "searchText:q", "The key for selected text");
+    is(keymap.soq, "searchTextOnSite:q", "The key for this site only");
     let { engines, escapeKeys, options, urlbarKeys, vimMap } =
       Surfingkeys.config;
     Assert.deepEqual(

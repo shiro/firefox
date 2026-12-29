@@ -84,6 +84,9 @@ export const HINT_COMMANDS = Object.freeze({
   hintTextFields: { action: "current", filter: "textFields" },
   hintCopyLink: { action: "copy", filter: "links" },
   hintHover: { action: "hover" },
+  copyLinks: { action: "copy", filter: "links", isMultiple: true },
+  copyTexts: { action: "copyText", filter: "words", isMultiple: true },
+  copyColumn: { action: "copyColumn", filter: "columns" },
   hintScrollArea: { action: "scrollArea", filter: "scrollAreas" },
   visualMode: { action: "caret", filter: "words" },
   visualModeAndSelect: { action: "select", filter: "words" },
@@ -167,6 +170,16 @@ export const WINDOW_COMMANDS = new Set([
   "showHelp",
   "nextFrame",
   "topFrame",
+  "repeat",
+  "copyDownloads",
+  "openLinkInContainer",
+  "openAboutPages",
+  "openAddons",
+  "openBookmarks",
+  "openDownloads",
+  "openHistory",
+  "openNetworking",
+  "translateText",
   "quit",
 ]);
 
@@ -191,6 +204,11 @@ const ADDON_COMMANDS = new Set([
   "restoreVisual",
   "searchWord",
   "copyText",
+  "copyLinks",
+  "copyTexts",
+  "copyColumn",
+  "repeat",
+  "translateText",
   "focusInput",
   "nextPage",
   "previousPage",
@@ -235,8 +253,19 @@ export const KEY_ARGUMENT_COMMANDS = new Set([
   "jumpToMarkInNewTab",
 ]);
 
-// These take the alias of a search engine after a colon.
-export const SEARCH_COMMANDS = new Set(["searchWith", "searchWithInNewTab"]);
+// These take the alias of a search engine after a colon. The last three are for
+// the selected text or the clipboard.
+export const SEARCH_COMMANDS = new Set([
+  "searchWith",
+  "searchWithInNewTab",
+  "searchText",
+  "searchTextOnSite",
+  "editSearchText",
+]);
+
+export function takesText(name) {
+  return name == "translateText" || /^(edit)?searchText/i.test(name);
+}
 
 const ALIAS = /^[!-~]{1,16}$/;
 
@@ -323,6 +352,26 @@ export const DEFAULT_KEYMAP = Object.freeze({
   V: "restoreVisual",
   "*": "searchWord",
   yv: "copyText",
+  ymv: "copyTexts",
+  yma: "copyLinks",
+  yc: "copyColumn",
+  yd: "copyDownloads",
+  ".": "repeat",
+  ";cl": "openLinkInContainer",
+  ga: "openAboutPages",
+  gb: "openBookmarks",
+  gd: "openDownloads",
+  ge: "openAddons",
+  gh: "openHistory",
+  gn: "openNetworking",
+  ";t": "translateText",
+  ...Object.fromEntries(
+    Object.keys(DEFAULT_ENGINES).flatMap(alias => [
+      [`s${alias}`, `searchText:${alias}`],
+      [`so${alias}`, `searchTextOnSite:${alias}`],
+      [`s${alias.toUpperCase()}`, `editSearchText:${alias}`],
+    ])
+  ),
   gu: "goUp",
   gU: "goToRoot",
   gs: "viewSource",
@@ -653,10 +702,13 @@ export function buildVisualKeymap(config) {
   let keymap = Object.fromEntries(
     Object.keys(VISUAL_KEYS).map(key => [key, VISUAL + key])
   );
+  keymap.t = "translateText";
   for (let [keys, source] of Object.entries(config.visualRemaps)) {
     delete keymap[keys];
     if (Object.hasOwn(VISUAL_KEYS, source)) {
       keymap[keys] = VISUAL + source;
+    } else if (source == "t") {
+      keymap[keys] = "translateText";
     } else if (source?.startsWith(":") && isCommand(source.slice(1))) {
       keymap[keys] = source.slice(1);
     }
