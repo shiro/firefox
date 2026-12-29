@@ -4,6 +4,7 @@
 
 import {
   isCommand,
+  isKeyArgument,
   isPageCommand,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs";
@@ -11,12 +12,15 @@ import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingke
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  SurfingkeysFind:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysFind.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
 const MAX_HINTS_PER_FRAME = 2000;
 const COLLECT_TIMEOUT_MS = 500;
 const MAX_TYPED_LENGTH = 40;
+const MAX_STATUS_LENGTH = 200;
 
 const gSessions = new WeakMap();
 
@@ -222,18 +226,12 @@ export class SurfingkeysParent extends JSWindowActorParent {
         }
         break;
       }
-      case "Typed": {
-        let typed = data?.typed;
-        let win = browser?.documentGlobal;
-        if (
-          typeof typed == "string" &&
-          typed.length <= MAX_TYPED_LENGTH &&
-          win?.gBrowser?.selectedBrowser == browser
-        ) {
-          Surfingkeys.showTyped(win, typed);
-        }
+      case "Typed":
+        this.#show(browser, data?.typed, MAX_TYPED_LENGTH);
         break;
-      }
+      case "Status":
+        this.#show(browser, data?.status, MAX_STATUS_LENGTH, true);
+        break;
       case "HintKey": {
         let key = data?.key;
         if (typeof key != "string" || key.length > 32) {
@@ -249,10 +247,26 @@ export class SurfingkeysParent extends JSWindowActorParent {
         }
         break;
       }
+      case "PromptKey":
+        if (isKeyArgument(data?.key) || data?.key == "Enter") {
+          lazy.SurfingkeysFind.type(browser, data.key);
+        }
+        break;
       case "CancelHints":
         HintSession.get(browser)?.end();
         this.sendAsyncMessage("HideHints");
         break;
+    }
+  }
+
+  #show(browser, text, maxLength, isStatus) {
+    let win = browser?.documentGlobal;
+    if (
+      typeof text == "string" &&
+      win?.gBrowser?.selectedBrowser == browser &&
+      !(isStatus && lazy.SurfingkeysFind.showStatus(browser, text))
+    ) {
+      Surfingkeys.showTyped(win, text.slice(0, maxLength), isStatus);
     }
   }
 }

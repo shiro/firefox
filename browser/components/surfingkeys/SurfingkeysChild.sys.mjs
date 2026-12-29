@@ -12,11 +12,14 @@ import {
   RUN_VARIABLE,
   SCROLL_COMMANDS,
   buildKeymap,
+  buildVisualKeymap,
+  getVisualKey,
   isAddonCommand,
   isPageCommand,
   keyFromEvent,
   resolveSource,
   sanitizeConfig,
+  tokenize,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 
 const lazy = {};
@@ -27,6 +30,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysScroll.sys.mjs",
   SurfingkeysHints:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
+  SurfingkeysVisual:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysVisual.sys.mjs",
+  copy: "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   focusInput:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   followLink:
@@ -39,6 +45,8 @@ const { sharedData } = Services.cpmm;
 
 // As in Surfingkeys.
 const PASS_THROUGH_MS = 1000;
+// More than it takes to move the focus to the prompt.
+const PROMPT_MS = 500;
 // How often to try again to scroll a page that is still too short.
 const RESTORE_MS = 50;
 const RESTORE_CANCEL_EVENTS = ["keydown", "mousedown", "wheel", "touchstart"];
@@ -61,12 +69,16 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #isCancelling = false;
   #isHinting = false;
   #isPassingThrough = false;
+  // Until when keys belong to the prompt that the parent is opening.
+  #promptDeadline = 0;
   #restore = null;
   #options = null;
   #scroller = null;
   #sandbox = null;
   #sequence = null;
   #sequenceGeneration = -1;
+  #visual = null;
+  #visualSequence = null;
 
   /**
    * Whether the content script of the built-in add-on handles the keys of this
@@ -165,10 +177,15 @@ export class SurfingkeysChild extends JSWindowActorChild {
 
   didDestroy() {
     this.#restore?.();
+    this.#visual?.destroy();
     this.#hints?.destroy();
   }
 
   receiveMessage({ name, data }) {
+    // The document can be gone by now.
+    if (!this.contentWindow) {
+      return undefined;
+    }
     switch (name) {
       case "Run":
         this.#run(data);
@@ -188,10 +205,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
         this.#hints = new lazy.SurfingkeysHints(this.contentWindow, () =>
           this.#cancelHints()
         );
-        return this.#hints.collect(
-          data.filter,
-          data.filter == "scrollAreas" ? this.scroller.getAreas() : null
-        );
+        return this.#hints.collect(data.filter, this.#getTargets(data.filter));
       case "ShowHints":
         this.#hints?.show(data.labels);
         break;
@@ -203,14 +217,26 @@ export class SurfingkeysChild extends JSWindowActorChild {
         if (!data.isMultiple) {
           this.#endHints();
         }
-        if (data.action == "scrollArea") {
-          this.contentWindow.focus();
-          this.scroller.choose(hints.getTarget(data.index));
-        } else {
-          hints?.activate(data.index, data.action);
-        }
+        this.#activateHint(hints, data);
         break;
       }
+      case "Find":
+        this.#promptDeadline = 0;
+        this.#getSequence();
+        this.visual.search(data.query, data.isDone).catch(console.error);
+        break;
+      case "ClearFind":
+        this.#promptDeadline = 0;
+        this.visual.clear();
+        break;
+      case "FindNext":
+        this.#getSequence();
+        if (this.visual.hasMatches) {
+          this.visual.next(data.step).catch(console.error);
+        } else if (data.query) {
+          this.visual.search(data.query, true).catch(console.error);
+        }
+        break;
       case "FocusFrame": {
         let { innerWidth, innerHeight } = this.contentWindow;
         if (
@@ -251,7 +277,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
       }
       return;
     }
-    let isBusy = this.#isHinting || sequence.pending;
+    if (this.#promptDeadline > Date.now()) {
+      this.#consumeKeyDown(event);
+      this.sendAsyncMessage("PromptKey", { key: event.key });
+      return;
+    }
+    let isBusy =
+      this.#isHinting || sequence.pending || !!this.#visual?.isActive;
     if (!isBusy && this.#isHandledByAddon()) {
       return;
     }
@@ -286,6 +318,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
       return;
     }
 
+    if (this.#visual?.isActive && !sequence.pending) {
+      let keys = this.#handleVisualKey(event, key);
+      if (!keys.length || this.#isHandledByAddon()) {
+        return;
+      }
+      keys.slice(0, -1).forEach(other => sequence.feed(other));
+    }
     let hadTyped = !!sequence.typed;
     let result = sequence.feed(key);
     if (hadTyped || sequence.typed) {
@@ -301,20 +340,121 @@ export class SurfingkeysChild extends JSWindowActorChild {
     this.#start(result);
   }
 
+  /**
+   * @param {KeyboardEvent} event
+   * @param {string} key
+   * @returns {string[]}
+   *   The keys that visual mode has no use for, which then have their usual
+   *   meaning.
+   */
+  #handleVisualKey(event, key) {
+    let visual = this.#visual;
+    let sequence = this.#visualSequence;
+    if (visual.wantsKey) {
+      this.#consumeKeyDown(event);
+      if (sequence.isEscape(key)) {
+        visual.escape();
+      } else {
+        visual.takeKey(key);
+      }
+      return [];
+    }
+    let keys = [...tokenize(sequence.typed), key];
+    let result = sequence.feed(key);
+    if (result) {
+      this.#consumeKeyDown(event);
+      let visualKey = result.command && getVisualKey(result.command);
+      if (visualKey) {
+        visual.run(visualKey, result.count);
+      } else if (result.command) {
+        this.#start(result);
+      }
+      return [];
+    }
+    if (sequence.isEscape(key)) {
+      this.#consumeKeyDown(event);
+      visual.escape();
+      return [];
+    }
+    return keys;
+  }
+
   #start(result) {
-    if (isPageCommand(result.command)) {
+    let { command, count } = result;
+    if (command == "visualMode" && this.#visual?.isActive) {
+      this.#visual.run("v");
+      return;
+    }
+    if (/^find(Next|Previous)$/.test(command) && this.#visual?.hasMatches) {
+      this.#visual
+        .next(command == "findNext" ? count : -count)
+        .catch(console.error);
+      return;
+    }
+    if (isPageCommand(command)) {
       this.#run(result);
       return;
     }
     // Hint labels can only be typed once the parent has collected the elements,
     // but the keys belong to them from here on.
-    this.#isHinting = Object.hasOwn(HINT_COMMANDS, result.command);
+    this.#isHinting = Object.hasOwn(HINT_COMMANDS, command);
+    if (command == "find") {
+      this.#promptDeadline = Date.now() + PROMPT_MS;
+    }
     this.sendAsyncMessage("Command", result);
   }
 
   get scroller() {
     this.#scroller ??= new lazy.SurfingkeysScroller(this.contentWindow);
     return this.#scroller;
+  }
+
+  get visual() {
+    if (!this.#visual) {
+      this.#visual = new lazy.SurfingkeysVisual(this.contentWindow, status =>
+        this.sendAsyncMessage("Status", {
+          status: status ?? this.#visual.status,
+        })
+      );
+      this.#visual.options = this.#options;
+    }
+    return this.#visual;
+  }
+
+  // What gets a label, if that is neither a link nor a control.
+  #getTargets(filter) {
+    switch (filter) {
+      case "scrollAreas":
+        return this.scroller.getAreas();
+      case "words":
+        return this.visual.getAnchors();
+    }
+    return null;
+  }
+
+  #activateHint(hints, { index, action }) {
+    let target = hints?.getTarget(index);
+    switch (target && action) {
+      case "scrollArea":
+        this.contentWindow.focus();
+        this.scroller.choose(target);
+        break;
+      case "caret":
+      case "select":
+        this.contentWindow.focus();
+        this.visual.enter(target, action == "select");
+        break;
+      case "copyText":
+        lazy.copy(
+          this.contentWindow,
+          target.startContainer.data.slice(0, target.startOffset).trim()
+            ? target.toString()
+            : target.startContainer.data.trim()
+        );
+        break;
+      default:
+        hints?.activate(index, action);
+    }
   }
 
   #run({ command, count }) {
@@ -330,6 +470,12 @@ export class SurfingkeysChild extends JSWindowActorChild {
         break;
       case "resetScrollArea":
         this.scroller.reset();
+        break;
+      case "restoreVisual":
+        this.visual.restore();
+        break;
+      case "searchWord":
+        this.visual.searchWord().catch(console.error);
         break;
       case "focusInput":
         lazy.focusInput(this.contentWindow);
@@ -360,6 +506,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
         buildKeymap(config, this.document.documentURI),
         config.options
       );
+      this.#visualSequence = new KeySequence(
+        buildVisualKeymap(config),
+        config.options
+      );
+      if (this.#visual) {
+        this.#visual.options = this.#options;
+      }
       this.#sequenceGeneration = gGeneration;
     }
     return this.#sequence;

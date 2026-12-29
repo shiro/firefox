@@ -35,6 +35,9 @@ const DEFAULT_OPTIONS = Object.freeze({
   hintCharacters: "asdfgqwertzxcvb",
   scrollStepSize: 70,
   smoothScroll: true,
+  caseSensitive: false,
+  smartCase: true,
+  modeAfterYank: "",
   // From runtime.js in Surfingkeys.
   previousPage:
     "(\\b(prev|previous)\\b)|上页|上一页|前页|上頁|上一頁|前頁|<<|«",
@@ -67,6 +70,8 @@ export const PAGE_COMMANDS = new Set([
   "previousPage",
   "passThrough",
   "passThroughOnce",
+  "restoreVisual",
+  "searchWord",
 ]);
 
 // Link hints: what happens to the element, and which elements get one.
@@ -80,6 +85,9 @@ export const HINT_COMMANDS = Object.freeze({
   hintCopyLink: { action: "copy", filter: "links" },
   hintHover: { action: "hover" },
   hintScrollArea: { action: "scrollArea", filter: "scrollAreas" },
+  visualMode: { action: "caret", filter: "words" },
+  visualModeAndSelect: { action: "select", filter: "words" },
+  copyText: { action: "copyText", filter: "words" },
 });
 
 export const WINDOW_COMMANDS = new Set([
@@ -178,6 +186,11 @@ const ADDON_COMMANDS = new Set([
   "hintTextFields",
   "hintCopyLink",
   "hintHover",
+  "visualMode",
+  "visualModeAndSelect",
+  "restoreVisual",
+  "searchWord",
+  "copyText",
   "focusInput",
   "nextPage",
   "previousPage",
@@ -305,6 +318,11 @@ export const DEFAULT_KEYMAP = Object.freeze({
   "/": "find",
   n: "findNext",
   N: "findPrevious",
+  v: "visualMode",
+  zv: "visualModeAndSelect",
+  V: "restoreVisual",
+  "*": "searchWord",
+  yv: "copyText",
   gu: "goUp",
   gU: "goToRoot",
   gs: "viewSource",
@@ -355,6 +373,39 @@ export const DEFAULT_KEYMAP = Object.freeze({
   ZQ: "quit",
 });
 
+// What the keys of visual mode in Surfingkeys do, see SurfingkeysVisual.
+export const VISUAL_KEYS = Object.freeze({
+  h: "Left",
+  l: "Right",
+  j: "Down",
+  k: "Up",
+  w: "Forward a word",
+  e: "Forward a word",
+  b: "Back a word",
+  0: "Start of the line",
+  $: "End of the line",
+  gg: "Start of the page",
+  G: "End of the page",
+  "<Ctrl-u>": "Up 20 lines",
+  "<Ctrl-d>": "Down 20 lines",
+  f: "Forward to a character",
+  F: "Back to a character",
+  ";": "Repeat the last f or F",
+  ",": "Repeat the last f or F the other way",
+  o: "Go to the other end of the selection",
+  V: "Select a word (w) or a line (l)",
+  p: "Select the element around it",
+  y: "Copy the selection, or a word (w) or a line (l)",
+  "*": "Find the word at the caret",
+  zt: "Scroll the caret to the top",
+  zz: "Scroll the caret to the center",
+  zb: "Scroll the caret to the bottom",
+  "<Enter>": "Click what is at the caret",
+  "<Shift-Enter>": "Open what is at the caret in a new tab",
+});
+
+const VISUAL = "visual:";
+
 export function isCommand(name) {
   if (typeof name != "string") {
     return false;
@@ -400,7 +451,7 @@ export function clampCount(count) {
 const TOKENS =
   /<(?:Ctrl-)?(?:Alt-)?(?:Meta-)?(?:Shift-)?(?:[^<>]+|[<>])>|[^]/gu;
 
-function tokenize(keys) {
+export function tokenize(keys) {
   return keys.match(TOKENS) ?? [];
 }
 
@@ -446,12 +497,13 @@ function sanitizeSite(site) {
  * - urlbarKeys: keys for the results of the URL bar, and the key of the omnibar
  *   in Surfingkeys that each stands for.
  * - vimMap: arguments for the map function of the Vim editor.
+ * - visualRemaps: like remaps, for the keys of visual mode.
  *
  * @param {object} config
  * @returns {object} A copy with only the usable parts.
  */
 export function sanitizeConfig(config) {
-  let { remaps, escapeKeys, sites, options, engines, urlbarKeys, vimMap } =
+  let { escapeKeys, sites, options, engines, urlbarKeys, vimMap } =
     config ?? {};
   let result = {
     remaps: {},
@@ -461,6 +513,7 @@ export function sanitizeConfig(config) {
     engines: {},
     urlbarKeys: {},
     vimMap: [],
+    visualRemaps: {},
   };
   for (let [alias, engine] of Object.entries(engines ?? {}).slice(0, 100)) {
     let { name, url } = engine ?? {};
@@ -485,14 +538,15 @@ export function sanitizeConfig(config) {
       .map(mapping => mapping.slice(0, 3))
       .slice(0, 200);
   }
-  if (remaps && typeof remaps == "object") {
-    let entries = Object.entries(remaps)
+  for (let name of ["remaps", "visualRemaps"]) {
+    let changes = config?.[name];
+    let entries = Object.entries(typeof changes == "object" && (changes ?? {}))
       .filter(
         ([keys, source]) => isKeys(keys) && (source === null || isKeys(source))
       )
       .sort(([a], [b]) => (a < b ? -1 : 1));
     if (entries.length <= MAX_REMAPS) {
-      result.remaps = Object.fromEntries(entries);
+      result[name] = Object.fromEntries(entries);
     }
   }
   if (Array.isArray(escapeKeys)) {
@@ -501,19 +555,25 @@ export function sanitizeConfig(config) {
   if (Array.isArray(sites)) {
     result.sites = sites.slice(0, MAX_SITES).map(sanitizeSite).filter(Boolean);
   }
-  let { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll } =
-    options ?? {};
-  if (typeof digitForRepeat == "boolean") {
-    result.options.digitForRepeat = digitForRepeat;
+  for (let name of [
+    "digitForRepeat",
+    "smoothScroll",
+    "caseSensitive",
+    "smartCase",
+  ]) {
+    if (typeof options?.[name] == "boolean") {
+      result.options[name] = options[name];
+    }
+  }
+  let { hintCharacters, modeAfterYank, scrollStepSize } = options ?? {};
+  if (["Caret", "Normal"].includes(modeAfterYank)) {
+    result.options.modeAfterYank = modeAfterYank;
   }
   for (let name of ["previousPage", "nextPage"]) {
     let pattern = options?.[name];
     if (typeof pattern == "string" && isPattern(pattern, "i")) {
       result.options[name] = pattern;
     }
-  }
-  if (typeof smoothScroll == "boolean") {
-    result.options.smoothScroll = smoothScroll;
   }
   if (scrollStepSize >= 1 && scrollStepSize <= 5000) {
     result.options.scrollStepSize = Number(scrollStepSize);
@@ -577,6 +637,39 @@ export function buildKeymap(config, url) {
     keymap[key] = ESCAPE;
   }
   return keymap;
+}
+
+/**
+ * The same for the keys of visual mode. Their commands are the keys in
+ * VISUAL_KEYS after a prefix, or commands of the other keymap.
+ *
+ * @param {object} config From sanitizeConfig.
+ * @returns {object}
+ */
+export function buildVisualKeymap(config) {
+  let keymap = Object.fromEntries(
+    Object.keys(VISUAL_KEYS).map(key => [key, VISUAL + key])
+  );
+  for (let [keys, source] of Object.entries(config.visualRemaps)) {
+    delete keymap[keys];
+    if (Object.hasOwn(VISUAL_KEYS, source)) {
+      keymap[keys] = VISUAL + source;
+    } else if (source?.startsWith(":") && isCommand(source.slice(1))) {
+      keymap[keys] = source.slice(1);
+    }
+  }
+  for (let key of config.escapeKeys) {
+    keymap[key] = ESCAPE;
+  }
+  return keymap;
+}
+
+/**
+ * @param {string} command
+ * @returns {?string} The key from VISUAL_KEYS, if it is such a command.
+ */
+export function getVisualKey(command) {
+  return command.startsWith(VISUAL) ? command.slice(VISUAL.length) : null;
 }
 
 const MODIFIER_KEYS = new Set([
