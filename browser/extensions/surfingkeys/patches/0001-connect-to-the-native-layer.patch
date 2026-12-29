@@ -217,10 +217,10 @@ index 4428c6a..b525cb5 100644
  
      dispatchSKEvent('defaultSettingsLoaded', {normal, api});
 diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
-index 509c280..74c8d34 100644
+index 509c280..49765fb 100644
 --- a/src/content_scripts/firefox.js
 +++ b/src/content_scripts/firefox.js
-@@ -1,3 +1,363 @@
+@@ -1,3 +1,364 @@
  import { start } from './content.js';
 +import { RUNTIME, runtime, skEventName } from './common/runtime.js';
 +import KeyboardUtils from './common/keyboardUtils';
@@ -348,7 +348,7 @@ index 509c280..74c8d34 100644
 +function getNativeConfig() {
 +    const {
 +        caseSensitive, digitForRepeat, modeAfterYank, nextLinkRegex, prevLinkRegex, scrollStepSize,
-+        smartCase, smoothScroll
++        scrollFriction, smartCase, smoothScroll
 +    } = runtime.conf;
 +    return {
 +        remaps: getRemaps(normalDefaults),
@@ -367,6 +367,7 @@ index 509c280..74c8d34 100644
 +            previousPage: prevLinkRegex && prevLinkRegex.source,
 +            scrollStepSize,
 +            smartCase,
++            scrollFriction,
 +            smoothScroll,
 +        },
 +    };

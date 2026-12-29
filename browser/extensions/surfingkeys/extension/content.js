@@ -13118,7 +13118,7 @@ function getDisabledSites() {
 function getNativeConfig() {
     const {
         caseSensitive, digitForRepeat, modeAfterYank, nextLinkRegex, prevLinkRegex, scrollStepSize,
-        smartCase, smoothScroll
+        scrollFriction, smartCase, smoothScroll
     } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
     return {
         remaps: getRemaps(normalDefaults),
@@ -13137,6 +13137,7 @@ function getNativeConfig() {
             previousPage: prevLinkRegex && prevLinkRegex.source,
             scrollStepSize,
             smartCase,
+            scrollFriction,
             smoothScroll,
         },
     };

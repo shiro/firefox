@@ -7,8 +7,8 @@ Vim-like keys that work in every tab, built from two layers:
    and runs the user's configuration. The `mozillaAddons` permission lets its
    content script run on restricted sites too.
 2. **The native layer**, this directory: a fixed set of commands for documents
-   where the add-on can't run or hasn't started yet, such as about: pages, error
-   pages, reader mode and the PDF viewer. It never runs user code.
+   where the add-on can't run or hasn't started yet, such as about: pages, blank
+   tabs, error pages, reader mode and the PDF viewer. It never runs user code.
 
 | File | Role |
 | --- | --- |
@@ -76,10 +76,12 @@ content script or a setting of its own. A command that the user has mapped with
 
 ## Scrolling
 
-Scrolling is Firefox's own smooth scrolling, so its prefs and the setting for
-reduced motion count. Key presses during a scroll add to where it will end, so a
-key that is held down moves the page evenly and none is lost. `scrollStepSize` and
-`smoothScroll` are the user's settings from Surfingkeys.
+`SurfingkeysScroll.sys.mjs` moves the page as Surfingkeys does: at an even speed,
+70 pixels in 100 ms, and on at that speed while the key is down. Unlike there, key
+presses during a scroll add to where it will end, so none is lost. Areas with
+scroll snapping use the browser's own smooth scrolling, since each step would snap
+back. `general.smoothScroll` and the setting for reduced motion count, and so do
+`scrollStepSize`, `smoothScroll` and `scrollFriction` from the user's settings.
 
 An area is scrolled if the user has chosen it with `cs` or `;fs`, until they click or
 move the focus elsewhere or the area goes away. Otherwise it is the one around the
