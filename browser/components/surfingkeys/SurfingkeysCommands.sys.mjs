@@ -16,6 +16,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/sessionstore/SessionWindowUI.sys.mjs",
   SurfingkeysFind:
     "moz-src:///browser/components/surfingkeys/SurfingkeysFind.sys.mjs",
+  SurfingkeysHelp:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysHelp.sys.mjs",
   SurfingkeysUrlbar:
     "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
 });
@@ -279,11 +281,11 @@ export const COMMANDS = {
   openDownloads: win => openPage(win, "about:downloads"),
   openHistory: win => win.PlacesCommandHook.showPlacesOrganizer("History"),
   openNetworking: win => openPage(win, "about:networking"),
-  showHelp: win => openAddonPage(win, "native-pages/help.html"),
+  showHelp: win => lazy.SurfingkeysHelp.open(win),
   quit: win => win.goQuitApplication(),
 };
 
-// For the list of commands and the help page.
+// For the list of commands and the help.
 export const DESCRIPTIONS = {
   scrollDown: "Scroll down",
   scrollUp: "Scroll up",

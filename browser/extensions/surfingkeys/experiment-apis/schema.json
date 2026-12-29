@@ -84,6 +84,13 @@
         "parameters": [{ "name": "blocklist", "type": "any" }]
       },
       {
+        "name": "reloadConfig",
+        "type": "function",
+        "description": "Runs the user's settings again and passes on what they change.",
+        "async": true,
+        "parameters": []
+      },
+      {
         "name": "getConfigFile",
         "type": "function",
         "description": "Returns the URL of the settings file from browser.surfingkeys.configFile, or an empty string.",
@@ -146,13 +153,6 @@
         "name": "getContainers",
         "type": "function",
         "description": "Returns the name and cookieStoreId of each container tab type. The permission contextualIdentities would turn containers on for all users.",
-        "async": true,
-        "parameters": []
-      },
-      {
-        "name": "describeCommands",
-        "type": "function",
-        "description": "Returns the name, description and keys of each built-in command.",
         "async": true,
         "parameters": []
       }

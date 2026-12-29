@@ -8779,6 +8779,8 @@ function applySettings(api, normal, rs) {
             (new Function('settings', 'api', rs.snippets))(settings, api);
         } catch (e) {
             error = e.toString();
+            // Two lines come from the Function constructor.
+            rs.error = `${error} (line ${(/> Function:(\d+)/.exec(e.stack) || [0, e.lineNumber])[1] - 2})`;
         }
         (0,_common_utils_js__WEBPACK_IMPORTED_MODULE_8__.applyUserSettings)({settings, error});
     }
@@ -13313,13 +13315,14 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
     };
 });
 
-document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("userSettingsLoaded"), () => {
+document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skEventName)("userSettingsLoaded"), ({ detail }) => {
     claimKeys();
     if (window !== top) {
         return;
     }
     if (!isSiteSpecific) {
-        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('setNativeConfig', { config: getNativeConfig() });
+        const { error } = detail.settings;
+        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('setNativeConfig', { config: { ...getNativeConfig(), error } });
     }
     (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('getNativeSearch', null, ({ engine }) => {
         if (engine && _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf.defaultSearchEngine === "g") {
