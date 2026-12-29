@@ -16,15 +16,22 @@ Vim-like keys that work in every tab, built from two layers:
 | `SurfingkeysChild.sys.mjs` | Decides on each key in the focused document, scrolls |
 | `SurfingkeysHints.sys.mjs` | Finds, labels and clicks elements in one document |
 | `SurfingkeysParent.sys.mjs` | Validates messages, runs hints across frames |
-| `SurfingkeysUrlbar.sys.mjs` | Opens the URL bar for searches, lists closed tabs |
-| `Surfingkeys.sys.mjs` | Window commands, stored configuration, keys without a page |
+| `Surfingkeys.sys.mjs` | Entry point: stored configuration, keys without a page, tab history |
+| `SurfingkeysCommands.sys.mjs` | What each command does in the browser window |
+| `SurfingkeysUrlbar.sys.mjs` | Opens the URL bar, its result provider, keys in its results |
+| `SurfingkeysLists.sys.mjs` | What the URL bar can list: commands, marks, folders, tabs |
 
-`t`, `go`, `b`, `oh`, `ox`, `T` and the keys of search aliases such as `og` open the
-URL bar, on web pages too: the patch in `browser/extensions/surfingkeys/` sends them
-here in place of opening the add-on's omnibar. Set `browser.surfingkeys.urlbar` to
-false to have the omnibar back. It is still used for what the URL bar can't do:
-Surfingkeys commands (`:`), marks (`om`), word translation, bookmark folders, closing
-or gathering tabs, and `Front.openOmnibar` with a list or text of the user's own.
+The keys that open the add-on's omnibar open the URL bar instead, on web pages too:
+the patch in `browser/extensions/surfingkeys/` sends them here. That covers history,
+bookmarks and their folders (`;b`, `ab`), closed tabs, open tabs, search aliases, the
+commands (`:`), marks (`om`), the pages of a tab (`H`), closing or gathering tabs
+(`;x`, `;gt`), moving a tab to a window (`W`) and `Front.openOmnibar` with a text or
+with links of the user's own. Set `browser.surfingkeys.urlbar` to false to have the
+omnibar back. It is still used for word translation, containers, the chat with a
+language model and lists with an `onEnter` function of the user's own.
+
+`?` on a page without the add-on opens `native-pages/help.html`, which lists every
+command of this directory with its keys and its name.
 
 `browser.surfingkeys.enabled` turns the native layer off at runtime. The add-on is
 not affected.
@@ -45,6 +52,12 @@ consumes the event, so that nobody else sees it, or leaves it alone.
 - If no document can receive keys, because nothing in the window has the focus or
   the tab hasn't shown its first document yet, `WindowKeys` acts in the parent
   process and keeps the event from being sent on.
+- The keys that open a mark are also taken by `WindowKeys`, so that a busy page
+  can't delay them. It follows the keys that a page gets to know whether one starts
+  such a command, and leaves them alone while a field has the focus, in
+  pass-through mode and on sites that the add-on is turned off for. It can't see the
+  modes of the add-on, and it learns of a newly focused field slightly after the
+  page does.
 
 ## Focus
 
@@ -76,7 +89,7 @@ settings.scrollStepSize = 120;
 The settings are code, so they only ever run in the add-on's content scripts. After
 they have run, the content script describes the result as plain data: which default
 key each changed key now stands for, rules for single sites, the keys for Escape,
-four options, search aliases and the keys of `api.cmap`, which work in the results of
+six options, search aliases and the keys of `api.cmap`, which work in the results of
 the URL bar. A key that the user has given code of their own is dropped from
 the native layer, since that code can't run there. The parent process checks the
 data with `sanitizeConfig`, shares it with all processes and keeps it in
@@ -90,9 +103,17 @@ experiment API.
 ## Search aliases
 
 A search alias opens the engine of the browser with the same name or site. If there is
-none, `SurfingkeysUrlbar.sys.mjs` adds one to the user's own engines the first time the
-key is used. It can be removed again in the settings for search. Functions that parse
-search suggestions only work in the omnibar.
+none, `SurfingkeysUrlbar.sys.mjs` asks the first time the key is used, and then adds
+one to the user's own engines. Engines are matched by their host alone. It can be
+removed again in the settings for search. Functions that parse search suggestions only
+work in the omnibar.
+
+## Marks and sessions
+
+They stay in the storage of the add-on, so that all pages share them. The parent
+process asks its background page for them with `Surfingkeys.askAddon`. A mark is only
+opened through `jumpToMark`, which checks the address and the position. It scrolls
+as soon as the page is long enough, without waiting for the load to finish.
 
 ## Vim editor
 
@@ -106,14 +127,21 @@ It runs without the user's settings code, and web pages can't see it.
 ## Security
 
 - Messages from content processes can only name a known command, with a count from
-  1 to 99. A command also needs a real key press that the parent has seen in the
+  1 to 100. A command also needs a real key press that the parent has seen in the
   selected tab of the active window; each press is good for one message.
 - Events from page scripts are ignored through `isTrusted`.
 - Hint labels are anonymous content, which pages can't observe.
+- A command from a content process that needs a text, such as the name of a mark, gets
+  one key from it at most.
+- A search alias can't add a search engine without the user's consent.
 - Only the add-on's own pages can choose the settings file, and
   `readConfigFile` reads no other file, whatever a content process asks for.
 - Patterns for single sites come from the user's settings and are run as regular
-  expressions in the process of the page. The parent only compiles them.
+  expressions in the process of the page, once per document and on an address cut to
+  2000 characters. The parent only compiles them.
+- A content process that has been taken over can send another configuration. It can
+  then give keys other meanings, but only those of the fixed commands, and each needs
+  a key press of the user.
 
 ## Hooks in existing files
 
@@ -121,7 +149,7 @@ It runs without the user's settings code, and web pages can't see it.
 - `browser/components/DesktopActorRegistry.sys.mjs`: the actor
 - `browser/components/BrowserComponents.manifest`: startup and window lifecycle
 - `browser/app/profile/firefox.js`: the pref
-- `tools/rewriting/ThirdPartyPaths.txt`: keeps linters off the vendored code
+- `tools/rewriting/ThirdPartyPaths.txt`, `.prettierignore`: keep linters off the vendored code
 - `browser/base/content/test/browser-static/browser_all_files_referenced.js`:
   allows files that are only referenced from the add-on
 
@@ -138,4 +166,4 @@ run:
 
 The code relies on these internals, in the order in which they are likely to
 change: the experiment API format, `gURLBar.search`, `SessionWindowUI.undoCloseTab`,
-`insertAnonymousContent`, and `BrowserCommands`.
+`insertAnonymousContent`, dynamic results of the URL bar, and `BrowserCommands`.

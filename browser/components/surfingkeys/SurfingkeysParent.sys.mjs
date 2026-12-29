@@ -3,9 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import {
-  clampCount,
   isCommand,
-  SCROLL_COMMANDS,
+  isPageCommand,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysKeys.sys.mjs";
 import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingkeys.sys.mjs";
 
@@ -17,6 +16,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const MAX_HINTS_PER_FRAME = 2000;
 const COLLECT_TIMEOUT_MS = 500;
+const MAX_TYPED_LENGTH = 40;
 
 const gSessions = new WeakMap();
 
@@ -45,11 +45,15 @@ export class HintSession {
   #labels = [];
   #prefix = "";
   #queue = [];
-  #where;
+  #options;
 
-  static start(browser, where) {
+  /**
+   * @param {MozBrowser} browser
+   * @param {object} options See HINT_COMMANDS.
+   */
+  static start(browser, options) {
     this.get(browser)?.end();
-    let session = new HintSession(browser, where);
+    let session = new HintSession(browser, options);
     gSessions.set(browser, session);
     session.#collect().catch(ex => {
       console.error(ex);
@@ -66,9 +70,9 @@ export class HintSession {
     return gSessions.get(browser);
   }
 
-  constructor(browser, where) {
+  constructor(browser, options) {
     this.#browser = browser;
-    this.#where = where;
+    this.#options = options;
   }
 
   async #collect() {
@@ -116,7 +120,9 @@ export class HintSession {
     let { promise: timeout, resolve } = Promise.withResolvers();
     lazy.setTimeout(resolve, COLLECT_TIMEOUT_MS);
     let count = await Promise.race([
-      actor.sendQuery("CollectHints").catch(() => 0),
+      actor
+        .sendQuery("CollectHints", { filter: this.#options.filter })
+        .catch(() => 0),
       timeout,
     ]);
     return Number.isInteger(count)
@@ -135,10 +141,18 @@ export class HintSession {
     let frame = this.#frames.find(
       ({ first, count }) => index >= first && index < first + count
     );
+    let { action, isMultiple } = this.#options;
+    let isLast = !isMultiple || !this.#isReady;
     this.#send(frame.actor, "ActivateHint", {
       index: index - frame.first,
-      where: this.#where,
+      action,
+      isMultiple: !isLast,
     });
+    if (!isLast) {
+      this.#prefix = "";
+      this.#filter();
+      return;
+    }
     this.#frames = this.#frames.filter(other => other != frame);
     this.end();
   }
@@ -165,6 +179,10 @@ export class HintSession {
       this.end();
       return;
     }
+    this.#filter();
+  }
+
+  #filter() {
     for (let { actor } of this.#frames) {
       this.#send(actor, "FilterHints", { prefix: this.#prefix });
     }
@@ -191,14 +209,28 @@ export class SurfingkeysParent extends JSWindowActorParent {
     switch (name) {
       case "Command": {
         let command = data?.command;
-        if (!isCommand(command) || Object.hasOwn(SCROLL_COMMANDS, command)) {
+        if (!isCommand(command) || isPageCommand(command)) {
           return;
         }
         let win = Surfingkeys.claimKeyPress(this.browsingContext);
         if (win) {
-          Surfingkeys.run(win, command, clampCount(data.count));
+          Surfingkeys.run(win, command, data.count, {
+            argument: data.argument,
+          });
         } else {
           this.sendAsyncMessage("HideHints");
+        }
+        break;
+      }
+      case "Typed": {
+        let typed = data?.typed;
+        let win = browser?.documentGlobal;
+        if (
+          typeof typed == "string" &&
+          typed.length <= MAX_TYPED_LENGTH &&
+          win?.gBrowser?.selectedBrowser == browser
+        ) {
+          Surfingkeys.showTyped(win, typed);
         }
         break;
       }

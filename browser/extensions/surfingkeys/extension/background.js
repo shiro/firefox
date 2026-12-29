@@ -4197,15 +4197,43 @@ function _setNewTabUrl(){
 function _getContainerName(self, _response) {
     return function (message, sender, sendResponse){
         var cookieStoreId = sender.tab.cookieStoreId;
-        browser.contextualIdentities.get(cookieStoreId).then(function(container){
+        native.getContainers().then(function(containers){
+            const container = containers.find((c) => c.cookieStoreId === cookieStoreId);
             _response(message, sendResponse, {
-                name : container.name
+                name : container ? container.name : null
             });
         }, function(err){
             _response(message, sendResponse, {
                 name : null
             });});
     };
+}
+
+/*
+ * Marks and sessions stay in the storage of the add-on, so that they are the same on all
+ * pages. The browser asks for them here.
+ */
+async function answerBrowser(self, name, data) {
+    const { marks = {}, sessions = {} } = await browser.storage.local.get(["marks", "sessions"]);
+    switch (name) {
+        case "getMarks":
+            return marks;
+        case "addMark": {
+            const { mark, ...info } = data;
+            self.addVIMark({ mark: { [mark]: info } });
+            break;
+        }
+        case "getSessions":
+            return Object.entries(sessions).map(([name, { tabs }]) => ({
+                name,
+                count: tabs.flat().length
+            }));
+        case "createSession":
+        case "openSession":
+        case "deleteSession":
+            self[name]({ name: data.name });
+            break;
+    }
 }
 
 function registerNativeActions(self, _response) {
@@ -4217,10 +4245,31 @@ function registerNativeActions(self, _response) {
         native.runCommand(sender.tab.id, message.command, message.count);
     };
     self.openURLBar = function (message, sender, sendResponse) {
-        native.openURLBar(sender.tab.id, message.command).then((opened) => {
+        native.openURLBar(sender.tab.id, message.command, message.options).then((opened) => {
             _response(message, sendResponse, { opened });
         });
     };
+    const passBlocklist = () => browser.storage.local.get("blocklist")
+        .then(({ blocklist = {} }) => native.setBlocklist(blocklist));
+    browser.storage.local.onChanged.addListener((changes) => {
+        if ("blocklist" in changes) {
+            passBlocklist();
+        }
+    });
+    passBlocklist();
+    native.onRequest.addListener((name, data) => answerBrowser(self, name, data));
+    // start() has yet to define these when it gets here.
+    queueMicrotask(() => {
+        self.jumpVIMark = function (message, sender) {
+            native.jumpToMark(sender.tab.id, message.mark);
+        };
+        self.historyTab = function (message, sender) {
+            const command = message.hasOwnProperty("index")
+                ? (message.index === 0 ? "firstActivatedTab" : "lastActivatedTab")
+                : (message.backward ? "tabHistoryBack" : "tabHistoryForward");
+            native.runCommand(sender.tab.id, command, message.repeats || 1);
+        };
+    });
     self.getNativeSearch = function (message, sender, sendResponse) {
         native.getDefaultSearch(!!sender.tab?.incognito).then((engine) => {
             _response(message, sendResponse, { engine });
@@ -4231,7 +4280,7 @@ function registerNativeActions(self, _response) {
 function _getContainers(self, _response) {
     registerNativeActions(self, _response);
     return function (message, sender, sendResponse){
-        browser.contextualIdentities.query({}).then(function(containers){
+        native.getContainers().then(function(containers){
             _response(message, sendResponse, {
                 containers: containers
             });

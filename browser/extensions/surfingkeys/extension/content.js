@@ -13048,16 +13048,32 @@ function getRemaps() {
     return remaps;
 }
 
+/*
+ * The addresses that the settings turn Surfingkeys off for have no keys.
+ */
+function getDisabledSites() {
+    return [_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf.blocklistPattern, _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf.lurkingPattern]
+        .filter((pattern) => pattern && pattern.source)
+        .map(({ source, flags }) => ({ pattern: source, flags: flags || "", only: [] }));
+}
+
 function getNativeConfig() {
-    const { digitForRepeat, scrollStepSize, smoothScroll } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
+    const { digitForRepeat, nextLinkRegex, prevLinkRegex, scrollStepSize, smoothScroll } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
     return {
         remaps: getRemaps(),
         escapeKeys: _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].specialKeys["<Esc>"],
-        sites: siteRules,
+        sites: [...siteRules, ...getDisabledSites()],
         engines,
         urlbarKeys,
         vimMap,
-        options: { digitForRepeat, hintCharacters, scrollStepSize, smoothScroll },
+        options: {
+            digitForRepeat,
+            hintCharacters,
+            nextPage: nextLinkRegex && nextLinkRegex.source,
+            previousPage: prevLinkRegex && prevLinkRegex.source,
+            scrollStepSize,
+            smoothScroll,
+        },
     };
 }
 
@@ -13117,41 +13133,55 @@ function watchOmnibarSettings(api) {
  * What the omnibar shows is shown by the URL bar of the browser, except for what it doesn't
  * know. The omnibar is still used if the browser says that the user prefers it.
  */
-function getURLBarCommand({ type, tabbed = true, extra, pref }) {
-    if (pref) {
-        return null;
-    }
+function getURLBarCommand({ type, tabbed = true, extra }) {
     const suffix = tabbed ? "InNewTab" : "";
     switch (type) {
         case "URLs":
             return "openURL" + suffix;
         case "Bookmarks":
             return "searchBookmarks" + suffix;
+        case "AddBookmark":
+            return "addBookmark";
         case "History":
             return "searchHistory" + suffix;
         case "RecentlyClosed":
             return "searchClosedTabs" + suffix;
+        case "TabURLs":
+            return "searchTabHistory";
+        case "VIMarks":
+            return "searchMarks";
+        case "Commands":
+            return "openCommands";
         case "SearchEngine":
             return "searchWith" + suffix + ":" + extra;
         case "Tabs":
-            return "pickTab";
+            return extra && extra.action === "gather" ? "gatherMatchingTabs" : "pickTab";
+        case "CloseTabs":
+            return "closeMatchingTabs";
+        case "Windows":
+            return "moveTabToWindow";
+        case "UserURLs":
+            return "openLinks";
     }
     return null;
 }
 
 function useURLBar(front) {
     const { openOmnibar, chooseTab } = front;
-    const open = (command, fallback) => {
-        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('openURLBar', { command }, (response) => {
+    const open = (command, options, fallback) => {
+        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('openURLBar', { command, options }, (response) => {
             if (!response || !response.opened) {
                 fallback();
             }
         });
     };
     front.openOmnibar = (args) => {
-        const command = getURLBarCommand(args);
+        const command = args._hasCustomOnEnter ? null : getURLBarCommand(args);
         if (command) {
-            open(command, () => openOmnibar(args));
+            _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+            const links = command === "openLinks"
+                ? (args.extra || []).map(({ title, url }) => ({ title, url })) : undefined;
+            open(command, { text: args.pref, links }, () => openOmnibar(args));
         } else {
             openOmnibar(args);
         }
@@ -13160,7 +13190,7 @@ function useURLBar(front) {
         if (normal.repeats !== "") {
             chooseTab();
         } else {
-            open("pickTab", chooseTab);
+            open("pickTab", {}, chooseTab);
         }
     };
 }
@@ -13178,6 +13208,7 @@ document.addEventListener((0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.skE
     watchSiteMappings(api);
     watchOmnibarSettings(api);
     api.nativeCommand = nativeCommand;
+    api.Front.openOmnibar = front.openOmnibar;
     const { setCharacters } = api.Hints;
     api.Hints.setCharacters = (characters) => {
         hintCharacters = characters;
