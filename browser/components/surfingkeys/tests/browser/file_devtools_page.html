@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Commands of DevTools</title>
+    <style>
+      #grid { display: grid; grid-template-columns: 1fr 1fr; }
+      #flex { display: flex; }
+    </style>
+  </head>
+  <body>
+    <button id="button">Button</button>
+    <div id="grid"><span>A</span><span>B</span></div>
+    <div id="flex"><span>C</span><span>D</span></div>
+    <script>
+      function pause() {
+        // eslint-disable-next-line no-debugger
+        debugger;
+        let a = 1;
+        let b = a + 1;
+        window.done = b;
+      }
+    </script>
+  </body>
+</html>

@@ -13,6 +13,7 @@ import { Surfingkeys } from "moz-src:///browser/components/surfingkeys/Surfingke
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  DevToolsShim: "chrome://devtools-startup/content/DevToolsShim.sys.mjs",
   SurfingkeysFind:
     "moz-src:///browser/components/surfingkeys/SurfingkeysFind.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -27,9 +28,11 @@ const MAX_STATUS_LENGTH = 200;
 const gSessions = new WeakMap();
 // The container for the link that a document is about to name.
 const gContainerPicks = new WeakMap();
+// The tabs in which a document is about to name an element to inspect.
+const gInspectPicks = new WeakSet();
 
 // The label scheme of hints.js in Surfingkeys.
-function generateLabels(total) {
+export function generateLabels(total) {
   let { hintCharacters } = Surfingkeys.config.options;
   let labels = [""];
   let offset = 0;
@@ -151,6 +154,9 @@ export class HintSession {
     );
     let { action, isMultiple } = this.#options;
     let isLast = !isMultiple || !this.#isReady;
+    if (action == "inspect") {
+      gInspectPicks.add(this.#browser);
+    }
     this.#send(frame.actor, "ActivateHint", {
       index: index - frame.first,
       action,
@@ -269,6 +275,25 @@ export class SurfingkeysParent extends JSWindowActorParent {
             triggeringPrincipal: this.manager.documentPrincipal,
           });
         }
+        break;
+      }
+      case "InspectNode": {
+        if (!gInspectPicks.delete(browser)) {
+          return;
+        }
+        let { browsingContextId, id } = data?.reference ?? {};
+        if (
+          !Number.isInteger(browsingContextId) ||
+          !Number.isFinite(id) ||
+          BrowsingContext.get(browsingContextId)?.top !=
+            this.browsingContext.top
+        ) {
+          return;
+        }
+        let tab = browser.documentGlobal.gBrowser.getTabForBrowser(browser);
+        lazy.DevToolsShim.inspectNode(tab, { browsingContextId, id })?.catch(
+          console.error
+        );
         break;
       }
       case "PromptKey":
