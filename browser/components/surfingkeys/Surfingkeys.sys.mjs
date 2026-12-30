@@ -600,6 +600,12 @@ class WindowKeys {
     return this.#page;
   }
 
+  #isInVisualMode() {
+    let context = Services.focus.focusedContentBrowsingContext;
+    return !!context?.currentWindowGlobal?.getExistingActor("Surfingkeys")
+      ?.isVisual;
+  }
+
   /**
    * Handles a key of a page here if it is one of those that open a mark. That
    * way it takes effect at once, however busy the page is.
@@ -612,7 +618,7 @@ class WindowKeys {
       return false;
     }
     let { sequence } = page;
-    if (this.#isTyping(event)) {
+    if (this.#isTyping(event) || this.#isInVisualMode()) {
       this.#resetPageKeys();
       return false;
     }

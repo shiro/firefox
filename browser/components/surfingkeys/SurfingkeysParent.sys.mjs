@@ -271,6 +271,9 @@ const getText = value =>
  * names a known command and follows a real key press in the selected tab.
  */
 export class SurfingkeysParent extends JSWindowActorParent {
+  // Whether the document is in visual mode.
+  isVisual = false;
+
   receiveMessage({ name, data }) {
     let browser = this.browsingContext.top.embedderElement;
     switch (name) {
@@ -303,6 +306,9 @@ export class SurfingkeysParent extends JSWindowActorParent {
         break;
       case "Typed":
         this.#show(browser, data?.typed, MAX_TYPED_LENGTH);
+        break;
+      case "Visual":
+        this.isVisual = !!data.isActive;
         break;
       case "Status":
         this.#show(browser, data?.status, MAX_STATUS_LENGTH, true);

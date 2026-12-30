@@ -1345,7 +1345,7 @@ function pdfViewerFileUrl() {
         if (!text || selection.rangeCount === 0) {
             return;
         }
-        visual.toggle();
+        visual.toggle("exit");
         const rect = selection.getRangeAt(0).getBoundingClientRect();
         showTranslationOverlay(text, rect.width > 0 ? rect : null);
     };
@@ -3063,8 +3063,19 @@ div.hint-scrollable {
     self.showElsewhere = null;
 
     function createHintsElsewhere(cssSelector, onHintKey, attrs) {
-        let targets = findTargets(cssSelector);
-        if (targets.length === 0) {
+        let targets;
+        const find = () => {
+            // Finding texts moves the selection, and with it the caret of visual mode.
+            if (cssSelector.constructor.name === "RegExp") {
+                (0,_utils_js__WEBPACK_IMPORTED_MODULE_5__.actionWithSelectionPreserved)(() => {
+                    targets = findTargets(cssSelector);
+                });
+            } else {
+                targets = findTargets(cssSelector);
+            }
+            return targets;
+        };
+        if (find().length === 0) {
             return null;
         }
         const count = targets.length;
@@ -3072,10 +3083,7 @@ div.hint-scrollable {
             cssSelector,
             onHintKey,
             attrs,
-            find: () => {
-                targets = findTargets(cssSelector);
-                return targets;
-            },
+            find,
             choose: (index, isShifted) => {
                 Object.assign(behaviours, attrs);
                 _onHintKey = onHintKey;
@@ -4161,6 +4169,7 @@ Mode.finish = function (mode) {
     if (mode.map_node !== mode.mappings || mode.pendingMap != null || mode.repeats) {
         mode.map_node = mode.mappings;
         mode.pendingMap = null;
+        mode.skipped = "";
         mode.isTrustedEvent && (0,_runtime_js__WEBPACK_IMPORTED_MODULE_1__.dispatchSKEvent)("front", ['hideKeystroke']);
         if (mode.repeats) {
             mode.repeats = "";
@@ -4168,6 +4177,12 @@ Mode.finish = function (mode) {
         ret = true;
     }
     return ret;
+};
+
+// Whether a mapping of normal mode is unfinished, so that the next key belongs to it.
+Mode.isNormalPending = function() {
+    return mode_stack.some((mode) => mode.name === "Normal"
+        && (mode.map_node !== mode.mappings || mode.pendingMap != null));
 };
 
 Mode.handleMapKey = function(event, onNoMatched) {
@@ -4185,6 +4200,13 @@ Mode.handleMapKey = function(event, onNoMatched) {
         event.sk_stopPropagation = true;
         event.sk_suppressed = true;
         actionDone = true;
+    } else if (this.skipped) {
+        if (/\d/.test(this.skipped) && /^[\dia]$/.test(key)) {
+            this.skipped = key;
+        } else {
+            actionDone = Mode.finish(this);
+        }
+        event.sk_stopPropagation = true;
     } else if (this.pendingMap) {
         this.setLastKeys && this.setLastKeys(this.map_node.meta.word + key);
         var pf = this.pendingMap.bind(this);
@@ -4205,7 +4227,13 @@ Mode.handleMapKey = function(event, onNoMatched) {
     } else {
         var last = this.map_node;
         this.map_node = this.map_node.find(key);
-        if (!this.map_node) {
+        if (!this.map_node && this.name === "Normal" && /^[1-9ia]$/.test(key)
+            && last === this.mappings.find("c")) {
+            // What means nothing here, as in "ciW" or "c2iW".
+            this.map_node = last;
+            this.skipped = key;
+            event.sk_stopPropagation = true;
+        } else if (!this.map_node) {
             onNoMatched && onNoMatched(last);
             event.sk_suppressed = (last !== this.mappings);
             actionDone = Mode.finish(this);
@@ -7896,6 +7924,9 @@ function createVisual(clipboard, hints) {
     var self = new _mode__WEBPACK_IMPORTED_MODULE_2__["default"]("Visual");
 
     self.addEventListener('keydown', function(event) {
+        if (_mode__WEBPACK_IMPORTED_MODULE_2__["default"].isNormalPending()) {
+            return;
+        }
         if (visualf) {
             var exitf = false;
             event.sk_stopPropagation = true;
@@ -7914,6 +7945,8 @@ function createVisual(clipboard, hints) {
                 _mode__WEBPACK_IMPORTED_MODULE_2__["default"].showStatus();
                 visualf = 0;
             }
+        } else if (self.handleKey && self.handleKey(event)) {
+            // see useNativeMotions in firefox.js
         } else if (event.sk_keyName.length) {
             _mode__WEBPACK_IMPORTED_MODULE_2__["default"].handleMapKey.call(self, event);
             if (event.sk_stopPropagation) {
@@ -7921,7 +7954,9 @@ function createVisual(clipboard, hints) {
             } else if (_mode__WEBPACK_IMPORTED_MODULE_2__["default"].isSpecialKeyOf("<Esc>", event.sk_keyName)) {
                 if (state > 1) {
                     self.hideCursor();
-                    selection.collapse(selection.anchorNode, selection.anchorOffset);
+                    if (!self.collapse || !self.collapse()) {
+                        selection.collapse(selection.anchorNode, selection.anchorOffset);
+                    }
                     self.showCursor();
                 } else {
                     self.visualClear();
@@ -7935,8 +7970,14 @@ function createVisual(clipboard, hints) {
                 event.sk_suppressed = true;
             }
         }
+        if (event.sk_stopPropagation) {
+            _mode__WEBPACK_IMPORTED_MODULE_2__["default"].suppressKeyUp(event.keyCode);
+        }
     });
     self.addEventListener('scroll', function(event) {
+        if (self.locateCursor && document.body.contains(cursor)) {
+            placeCursor(self.locateCursor(true));
+        }
         matches.forEach(function(m) {
             const r = (0,_utils_js__WEBPACK_IMPORTED_MODULE_4__.getTextRect)(m[0], m[1])[0];
             m[2].forEach((mi) => {
@@ -8345,17 +8386,25 @@ function createVisual(clipboard, hints) {
         }
     };
 
+    function placeCursor(r) {
+        if (r) {
+            cursor.style.position = "fixed";
+            cursor.style.left = r.left + 'px';
+            cursor.style.top = r.top + 'px';
+            cursor.style.height = r.height + 'px';
+            if (self.locateCursor) {
+                // as wide as the character that it is on, which stays readable
+                cursor.style.boxSizing = "border-box";
+                cursor.style.width = r.width + 'px';
+                cursor.style.opacity = 0.5;
+            }
+        }
+    }
     self.showCursor = function () {
         if (selection.focusNode && (selection.focusNode.offsetHeight > 0 || selection.focusNode.parentNode.offsetHeight > 0)) {
             // https://developer.mozilla.org/en-US/docs/Web/API/Selection
             // If focusNode is a text node, this is the number of characters within focusNode preceding the focus. If focusNode is an element, this is the number of child nodes of the focusNode preceding the focus.
-            let r = (0,_utils_js__WEBPACK_IMPORTED_MODULE_4__.locateFocusNode)(selection)
-            if (r) {
-                cursor.style.position = "fixed";
-                cursor.style.left = r.left + 'px';
-                cursor.style.top = r.top + 'px';
-                cursor.style.height = r.height + 'px';
-            }
+            placeCursor((self.locateCursor && self.locateCursor()) || (0,_utils_js__WEBPACK_IMPORTED_MODULE_4__.locateFocusNode)(selection));
 
             document.body.appendChild(cursor);
         }
@@ -8366,7 +8415,9 @@ function createVisual(clipboard, hints) {
 
     function select(found) {
         self.hideCursor();
-        if (selection.anchorNode && state === 2) {
+        if (self.moveTo && self.moveTo(found[0], found[1])) {
+            // done
+        } else if (selection.anchorNode && state === 2) {
             selection.extend(found[0], found[1]);
         } else {
             selection.setPosition(found[0], found[1]);
@@ -8467,7 +8518,10 @@ function createVisual(clipboard, hints) {
     };
 
     self.onEnter = function() {
-        _incState();
+        // a search can be started from within visual mode
+        if (state === 0) {
+            _incState();
+        }
     };
 
     self.onExit = function() {
@@ -8475,10 +8529,42 @@ function createVisual(clipboard, hints) {
     };
 
     function _onStateChange() {
-        self.mappings.add("y", _yankFunctions[state]);
+        if (!self.handleKey) {
+            self.mappings.add("y", _yankFunctions[state]);
+        }
         self.statusLine = self.name + " - " + status[state];
         _mode__WEBPACK_IMPORTED_MODULE_2__["default"].showStatus();
+        self.onStateChange && self.onStateChange(state);
     }
+    self.getState = () => state;
+    self.setState = (newState, name) => {
+        state = newState;
+        _onStateChange();
+        if (name) {
+            self.statusLine = self.name + " - " + name;
+            _mode__WEBPACK_IMPORTED_MODULE_2__["default"].showStatus();
+        }
+    };
+    self.copy = (text) => clipboard.write(text);
+    self.seek = visualSeek;
+
+    // The prompt shows matches while the user types, which moves the selection.
+    let keptSelection = null;
+    function keepSelection() {
+        if (state > 0 && !keptSelection) {
+            keptSelection = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
+        }
+    }
+    self.restoreSelection = () => {
+        const [anchor, start, focus, end] = keptSelection || [];
+        keptSelection = null;
+        if (anchor && anchor.isConnected && focus.isConnected) {
+            // the page can have changed the text in the meantime
+            const limit = (node, offset) => Math.min(offset, (node.data || node.childNodes).length);
+            selection.setBaseAndExtent(anchor, limit(anchor, start), focus, limit(focus, end));
+            self.showCursor();
+        }
+    };
     function _incState() {
         state = (state + 1) % 3;
         _onStateChange();
@@ -8492,7 +8578,10 @@ function createVisual(clipboard, hints) {
         }
     };
     self.toggle = function(ex) {
-        switch (state) {
+        if (state > 0 && ex !== "exit" && self.toggleRange && self.toggleRange()) {
+            return;
+        }
+        switch (state === 1 && ex === "exit" ? 2 : state) {
             case 1:
                 selection.extend(selection.anchorNode, selection.anchorOffset);
                 _incState();
@@ -8501,7 +8590,7 @@ function createVisual(clipboard, hints) {
                 self.hideCursor();
                 selection.collapse(selection.focusNode, selection.focusOffset);
                 self.exit();
-                _incState();
+                self.setState(0);
                 break;
             default:
                 hints.create(_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf.textAnchorPat, function (element) {
@@ -8532,7 +8621,9 @@ function createVisual(clipboard, hints) {
                 (0,_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('updateInputHistory', { find: query });
                 self.visualClear();
                 highlight(new RegExp(query, _runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.getCaseSensitive(query) ? "" : "i"));
-                selection.setPosition(pos[0], pos[1]);
+                const current = matches.findIndex(([node, offset]) => node === pos[0]
+                    && offset <= pos[1] && pos[1] <= offset + query.length);
+                currentOccurrence = Math.max(current, 0);
                 self.showCursor();
             }
         }
@@ -8581,6 +8672,7 @@ function createVisual(clipboard, hints) {
     }
     self.visualUpdate = function(query) {
         self.visualClear();
+        keepSelection();
 
         // set caret to top in view
         selection.setPosition(getTextNodeByY(0), 0);
@@ -8618,6 +8710,7 @@ function createVisual(clipboard, hints) {
             return;
         }
         self.visualClear();
+        self.restoreSelection();
         highlight(new RegExp(query, _runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.getCaseSensitive(query) ? "" : "i"));
         if (matches.length) {
             self.enter();
@@ -9930,6 +10023,7 @@ function createFront(insert, normal, hints, visual, browser) {
     _actions["visualClear"] = function(message) {
         clearPendingQuery();
         visual.visualClear();
+        visual.restoreSelection();
     };
 
     _actions["visualEnter"] = function(message) {
@@ -13474,6 +13568,18 @@ function useNativeHelp(front) {
 function useNativeHints(hints) {
     // Called before the browser moves the focus to a field, which is undone otherwise.
     globalThis.surfingkeysAllowFocus = () => normal.passFocus(true);
+    // For "viw", if the labels are those of "v": selects at the last place of the caret.
+    let selectInside = null;
+    const { toggle } = visual;
+    visual.toggle = (ex) => {
+        selectInside = ex ? null : () => {
+            visual.restore();
+            visual.toggleRange();
+            _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].handleMapKey.call(visual, { isTrusted: true, sk_keyName: "i" });
+        };
+        toggle(ex);
+        selectInside = null;
+    };
     hints.showElsewhere = ({ cssSelector, onHintKey, attrs, find, choose }) => {
         const { active, mouseEvents, multipleHits, tabbed } = attrs;
         if (cssSelector === "" && onHintKey === hints.dispatchMouseClick && !mouseEvents) {
@@ -13493,8 +13599,227 @@ function useNativeHints(hints) {
             return range;
         };
         return !!globalThis.surfingkeysHint && globalThis.surfingkeysHint(
-            () => find().map(toNative), choose, !!multipleHits
+            () => find().map(toNative), choose, !!multipleHits, selectInside
         );
+    };
+}
+
+/*
+ * The keys of visual mode that Surfingkeys doesn't have. Those that it has keep what they do
+ * without the browser, for when its part is turned off.
+ */
+const VISUAL_KEYS = {
+    ge: "Back to the end of a word", W: "Forward a word between blanks",
+    E: "To the end of a word between blanks", B: "Back a word between blanks",
+    gE: "Back to the end of a word between blanks", "^": "To the first character of the line",
+    g_: "To the last character of the line", "%": "To the matching bracket",
+    H: "To the top of the window", M: "To the middle of the window",
+    L: "To the bottom of the window", gv: "Select what was selected last",
+    "|": "To a column of the line, with a count", "+": "To the first character of the next line",
+    "-": "To the first character of the previous line",
+    "_": "To the first character of the line, or of one below with a count",
+    "<Ctrl-f>": "Down a window", "<Ctrl-b>": "Up a window",
+    "<PageDown>": "Down a window", "<PageUp>": "Up a window",
+    gj: "Down", gk: "Up", g0: "To the start of the line", "g^": "To the first character of the line",
+    g$: "To the end of the line", "<Home>": "To the start of the line", "<End>": "To the end of the line",
+    "<ArrowLeft>": "Left", "<ArrowRight>": "Right", "<ArrowDown>": "Down", "<ArrowUp>": "Up"
+};
+const OLD_VISUAL_KEYS = [
+    "h", "j", "k", "l", "w", "e", "b", "0", "$", "(", ")", "{", "}", "gg", "G", "o", ";", ",",
+    "<Ctrl-u>", "<Ctrl-d>"
+];
+const CARET = 1, RANGE = 2;
+// The same as in the browser.
+const MAX_COUNT = 100;
+
+/*
+ * The browser knows Vim's motions and text objects, so that they are the same everywhere. The
+ * keys, their mappings and the caret stay here.
+ */
+function useNativeMotions(visual) {
+    // The count of a "y" that waits for a motion.
+    let operator = 0;
+    const isAvailable = () => !!globalThis.surfingkeysMotions;
+    const call = (...args) => isAvailable() ? globalThis.surfingkeysMotions(...args) : null;
+    const setState = (state) => {
+        visual.hideCursor();
+        visual.setState(state, state === RANGE && call("isLine") ? "Line" : "");
+        visual.showCursor();
+    };
+    const run = (key, count, character) => {
+        const state = visual.getState();
+        if (operator) {
+            const text = call("yank", key, count * operator, state, character);
+            if (text) {
+                visual.copy(text);
+            }
+            setState(state);
+        } else {
+            setState(call("run", key, count, state, character) || state);
+        }
+    };
+    const takeCount = () => {
+        const count = Math.min(_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats || 1, MAX_COUNT);
+        _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+        return count;
+    };
+    // A function with an argument gets the next key, and the count is still in the mode.
+    const withCharacter = (key, fallback) => (character) => {
+        character = _common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].decodeKeystroke(character).replace(/^<Space>$/, " ");
+        if (isAvailable()) {
+            run(key, parseInt(visual.repeats) || 1, character);
+        } else if (fallback) {
+            fallback(character);
+        }
+    };
+    const add = (keys, annotation, code) => visual.mappings.add(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke(keys), {
+        annotation, feature_group: 9, repeatNoThrottling: true, code
+    });
+
+    for (const [keys, annotation] of Object.entries(VISUAL_KEYS)) {
+        add(keys, annotation, () => run(keys, takeCount()));
+    }
+    for (const keys of OLD_VISUAL_KEYS) {
+        const { meta } = visual.mappings.find(_common_keyboardUtils__WEBPACK_IMPORTED_MODULE_2__["default"].encodeKeystroke(keys));
+        const { code } = meta;
+        meta.repeatNoThrottling = true;
+        meta.code = () => {
+            if (isAvailable()) {
+                run(keys, takeCount());
+            } else {
+                // Surfingkeys calls this again for each of the rest.
+                _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = Math.min(_common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats, MAX_COUNT);
+                code();
+            }
+        };
+    }
+    add("O", "Go to Other end of highlighted text", visual.mappings.find("o").meta.code);
+    add("V", "Select lines", () => run("V", takeCount()));
+    add("f", "Forward to next char.", withCharacter("f", (character) => visual.seek(1, character)));
+    add("F", "Backward to next char.", withCharacter("F", (character) => visual.seek(-1, character)));
+    const translate = visual.mappings.find("t").meta;
+    add("K", translate.annotation, translate.code);
+    add("t", "Forward to before a character", withCharacter("t"));
+    add("T", "Back to after a character", withCharacter("T"));
+    const inner = withCharacter("i"), outer = withCharacter("a");
+    add("i", "Select inside: w W s p q \" ' ` ( [ { < b B t", inner);
+    add("a", "Select with what is around: w W s p q \" ' ` ( [ { < b B t", outer);
+
+    const { code: selectParent } = visual.mappings.find("p").meta;
+    visual.mappings.find("p").meta.code = () => {
+        if (operator) {
+            _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+        } else if (isAvailable()) {
+            setState(call("run", "i", takeCount(), visual.getState(), "t") || visual.getState());
+        } else {
+            selectParent();
+        }
+    };
+    const { star, next } = visual;
+    const searchWord = (backward) => {
+        const count = takeCount();
+        if (operator) {
+            return;
+        }
+        star();
+        for (let i = 0; i < count; i++) {
+            next(backward);
+        }
+    };
+    add("*", "To the next place with the word", () => searchWord(false));
+    add("#", "To the previous place with the word", () => searchWord(true));
+
+    const copySelection = (key) => {
+        _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME.repeats = 1;
+        visual.copy(call("yank", key, 1, RANGE) || document.getSelection().toString());
+        const { modeAfterYank } = _common_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf;
+        if (modeAfterYank === "Caret" || modeAfterYank === "Normal") {
+            call("collapseToStart");
+            setState(CARET);
+        }
+        if (modeAfterYank === "Normal") {
+            visual.toggle("exit");
+        }
+    };
+    add("y", "Copy what is selected, or what a motion or i and a lead over", () => {
+        if (visual.getState() === RANGE) {
+            copySelection("y");
+        } else if (operator) {
+            run("y", takeCount());
+        } else {
+            operator = takeCount();
+            visual.setState(CARET, "Caret - y");
+        }
+    });
+    add("Y", "Copy lines", () => {
+        if (visual.getState() === RANGE) {
+            copySelection("Y");
+        } else {
+            operator = operator || 1;
+            run("y", takeCount());
+            operator = 0;
+        }
+    });
+
+    visual.handleKey = (event) => {
+        const { sk_keyName: key } = event;
+        if (!key.length) {
+            return false;
+        }
+        const isIdle = () => visual.map_node === visual.mappings && !visual.pendingMap;
+        if (!operator) {
+            // Without a selection these are keys of the page as usual.
+            const { meta } = (isIdle() && visual.mappings.find(key)) || {};
+            if (!meta || (meta.code !== inner && meta.code !== outer) || visual.getState() === RANGE) {
+                return false;
+            }
+            _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].finish(visual);
+            return isAvailable();
+        }
+        if (_common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].isSpecialKeyOf("<Esc>", key)) {
+            _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].finish(visual);
+        } else {
+            _common_mode_js__WEBPACK_IMPORTED_MODULE_3__["default"].handleMapKey.call(visual, event);
+        }
+        if (isIdle() && !visual.repeats) {
+            operator = 0;
+            if (visual.getState() === CARET) {
+                visual.setState(CARET);
+            }
+        }
+        event.sk_stopPropagation = event.sk_suppressed = true;
+        return true;
+    };
+    visual.onStateChange = (state) => call("setActive", state > 0);
+    visual.locateCursor = (isStill) => {
+        if (!isStill) {
+            call("reveal", visual.getState());
+        }
+        return call("getCaretRect", visual.getState());
+    };
+    visual.moveTo = (node, offset) => {
+        call("moveTo", node, offset, visual.getState());
+        return isAvailable();
+    };
+    visual.collapse = () => {
+        call("run", "<Esc>", 1, RANGE);
+        return isAvailable();
+    };
+    const { restore } = visual;
+    visual.restore = () => {
+        const { focusNode, isCollapsed } = document.getSelection();
+        if (!isAvailable()) {
+            restore();
+        } else if (focusNode) {
+            visual.enter();
+            setState(isCollapsed ? CARET : RANGE);
+        }
+    };
+    visual.toggleRange = () => {
+        if (isAvailable()) {
+            run("v", takeCount());
+        }
+        return isAvailable();
     };
 }
 
@@ -13576,6 +13901,7 @@ isBlankTab || (0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
     plugin: (modules) => {
         ({ front, insert, visual } = modules);
         useNativeHints(modules.hints);
+        useNativeMotions(visual);
         useURLBar(front);
         useNativeHelp(front);
     },
