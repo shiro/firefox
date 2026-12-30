@@ -10,6 +10,23 @@ const MAX_HISTORY = 50;
 const SIDE_MARGIN = 40;
 const SIDE_STEP = 40;
 
+// For narrow views: a smaller indent than in markup.css, and long words that break,
+// though not down to a letter in each line.
+const COMPACT_STYLE = `
+@media -moz-pref("browser.surfingkeys.enabled") and
+    -moz-pref("browser.surfingkeys.compactTree") and (max-width: 700px) {
+  .child {
+    padding-left: 10005px;
+  }
+  .tag-line {
+    min-width: 200px;
+    overflow-wrap: anywhere;
+  }
+  .markup-tag-mutation-marker {
+    left: calc(var(--markup-level, 1) * -5px);
+  }
+}`;
+
 export function focusTree(markup) {
   markup.win.focus();
   markup.getContainer(markup._rootNode)?.elt.focus();
@@ -24,6 +41,19 @@ export function isAttached(node) {
     node = node.parentOrHost();
   }
   return node.nodeType == Node.DOCUMENT_NODE;
+}
+
+// The document of the tree stays the same when the page changes.
+const styled = new WeakSet();
+
+export function addCompactStyle({ doc, win }) {
+  if (styled.has(doc)) {
+    return;
+  }
+  styled.add(doc);
+  let sheet = new win.CSSStyleSheet();
+  sheet.replaceSync(COMPACT_STYLE);
+  doc.adoptedStyleSheets.push(sheet);
 }
 
 // The parts of the text of a row, one for each line.

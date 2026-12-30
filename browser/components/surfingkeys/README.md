@@ -394,6 +394,11 @@ node would start out of sight, or so far to the right that not much of it fits. 
 of the parents stay in view. Nodes that are picked in the page are shown in the same
 way. A click never scrolls sideways, and `n` and `N` scroll to the text that was found.
 
+While the tree is at most 700 pixels wide, its indent is 5 pixels in place of 11, and
+words that are too long for a line break, so that deep nodes need less scrolling or none.
+To have the tree of DevTools as it is, switch this off in Firefox's Settings, or set
+`browser.surfingkeys.compactTree` to false.
+
 In the tree, `x` hides a node in place of DevTools' own `h`, which here collapses or
 goes to the parent.
 

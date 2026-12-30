@@ -39,6 +39,7 @@ async function chooseFile() {
 Preferences.addAll([
   { id: "browser.surfingkeys.enabled", type: "bool" },
   { id: "browser.surfingkeys.urlbar", type: "bool" },
+  { id: "browser.surfingkeys.compactTree", type: "bool" },
   { id: PATH_PREF, type: "string" },
 ]);
 
@@ -101,6 +102,11 @@ Preferences.addSetting({
   pref: "browser.surfingkeys.urlbar",
 });
 
+Preferences.addSetting({
+  id: "surfingkeysCompactTree",
+  pref: "browser.surfingkeys.compactTree",
+});
+
 SettingGroupManager.registerGroups({
   surfingkeysKeys: {
     l10nId: "surfingkeys-keys-group",
@@ -150,6 +156,7 @@ SettingGroupManager.registerGroups({
     items: [
       { id: "surfingkeysNative", l10nId: "surfingkeys-native" },
       { id: "surfingkeysURLBar", l10nId: "surfingkeys-urlbar" },
+      { id: "surfingkeysCompactTree", l10nId: "surfingkeys-compact-tree" },
     ],
   },
 });

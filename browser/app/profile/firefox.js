@@ -1351,6 +1351,8 @@ pref("browser.ctrlTab.maxPreviews", 7);
 pref("browser.surfingkeys.enabled", true);
 // Open the URL bar where Surfingkeys would show its own omnibar.
 pref("browser.surfingkeys.urlbar", true);
+// Indent less and break long words in the tree of a narrow Inspector.
+pref("browser.surfingkeys.compactTree", true);
 
 // By default, do not export HTML at shutdown.
 // If true, at shutdown the bookmarks in your menu and toolbar will
