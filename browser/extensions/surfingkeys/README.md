@@ -50,3 +50,7 @@ empty lines in rich inputs such as the one of Slack.
 
 `patches/0003-let-the-browser-show-the-hints.patch` hands the elements of `Hints.create`
 to the browser, which draws the labels and takes their keys.
+
+`patches/0004-take-the-motions-of-visual-mode-from-the-browser.patch` gives visual mode
+the motions and text objects of `SurfingkeysMotions.sys.mjs`, and keeps the selection when
+a search starts from visual mode.

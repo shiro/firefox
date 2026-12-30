@@ -1,0 +1,501 @@
+diff --git a/src/content_scripts/common/default.js b/src/content_scripts/common/default.js
+index 8867353..a84f971 100644
+--- a/src/content_scripts/common/default.js
++++ b/src/content_scripts/common/default.js
+@@ -352,7 +352,7 @@ export default function(api, clipboard, insert, normal, hints, visual, front, br
+         if (!text || selection.rangeCount === 0) {
+             return;
+         }
+-        visual.toggle();
++        visual.toggle("exit");
+         const rect = selection.getRangeAt(0).getBoundingClientRect();
+         showTranslationOverlay(text, rect.width > 0 ? rect : null);
+     };
+diff --git a/src/content_scripts/common/mode.js b/src/content_scripts/common/mode.js
+index 5a680dd..0502b2d 100644
+--- a/src/content_scripts/common/mode.js
++++ b/src/content_scripts/common/mode.js
+@@ -260,6 +260,7 @@ Mode.finish = function (mode) {
+     if (mode.map_node !== mode.mappings || mode.pendingMap != null || mode.repeats) {
+         mode.map_node = mode.mappings;
+         mode.pendingMap = null;
++        mode.skipped = "";
+         mode.isTrustedEvent && dispatchSKEvent("front", ['hideKeystroke']);
+         if (mode.repeats) {
+             mode.repeats = "";
+@@ -269,6 +270,12 @@ Mode.finish = function (mode) {
+     return ret;
+ };
+ 
++// Whether a mapping of normal mode is unfinished, so that the next key belongs to it.
++Mode.isNormalPending = function() {
++    return mode_stack.some((mode) => mode.name === "Normal"
++        && (mode.map_node !== mode.mappings || mode.pendingMap != null));
++};
++
+ Mode.handleMapKey = function(event, onNoMatched) {
+     var thisMode = this,
+         key = event.sk_keyName;
+@@ -284,6 +291,13 @@ Mode.handleMapKey = function(event, onNoMatched) {
+         event.sk_stopPropagation = true;
+         event.sk_suppressed = true;
+         actionDone = true;
++    } else if (this.skipped) {
++        if (/\d/.test(this.skipped) && /^[\dia]$/.test(key)) {
++            this.skipped = key;
++        } else {
++            actionDone = Mode.finish(this);
++        }
++        event.sk_stopPropagation = true;
+     } else if (this.pendingMap) {
+         this.setLastKeys && this.setLastKeys(this.map_node.meta.word + key);
+         var pf = this.pendingMap.bind(this);
+@@ -304,7 +318,13 @@ Mode.handleMapKey = function(event, onNoMatched) {
+     } else {
+         var last = this.map_node;
+         this.map_node = this.map_node.find(key);
+-        if (!this.map_node) {
++        if (!this.map_node && this.name === "Normal" && /^[1-9ia]$/.test(key)
++            && last === this.mappings.find("c")) {
++            // What means nothing here, as in "ciW" or "c2iW".
++            this.map_node = last;
++            this.skipped = key;
++            event.sk_stopPropagation = true;
++        } else if (!this.map_node) {
+             onNoMatched && onNoMatched(last);
+             event.sk_suppressed = (last !== this.mappings);
+             actionDone = Mode.finish(this);
+diff --git a/src/content_scripts/common/visual.js b/src/content_scripts/common/visual.js
+index e06846a..530977b 100644
+--- a/src/content_scripts/common/visual.js
++++ b/src/content_scripts/common/visual.js
+@@ -22,6 +22,9 @@ function createVisual(clipboard, hints) {
+     var self = new Mode("Visual");
+ 
+     self.addEventListener('keydown', function(event) {
++        if (Mode.isNormalPending()) {
++            return;
++        }
+         if (visualf) {
+             var exitf = false;
+             event.sk_stopPropagation = true;
+@@ -40,6 +43,8 @@ function createVisual(clipboard, hints) {
+                 Mode.showStatus();
+                 visualf = 0;
+             }
++        } else if (self.handleKey && self.handleKey(event)) {
++            // see useNativeMotions in firefox.js
+         } else if (event.sk_keyName.length) {
+             Mode.handleMapKey.call(self, event);
+             if (event.sk_stopPropagation) {
+@@ -47,7 +52,9 @@ function createVisual(clipboard, hints) {
+             } else if (Mode.isSpecialKeyOf("<Esc>", event.sk_keyName)) {
+                 if (state > 1) {
+                     self.hideCursor();
+-                    selection.collapse(selection.anchorNode, selection.anchorOffset);
++                    if (!self.collapse || !self.collapse()) {
++                        selection.collapse(selection.anchorNode, selection.anchorOffset);
++                    }
+                     self.showCursor();
+                 } else {
+                     self.visualClear();
+@@ -63,6 +70,9 @@ function createVisual(clipboard, hints) {
+         }
+     });
+     self.addEventListener('scroll', function(event) {
++        if (self.locateCursor && document.body.contains(cursor)) {
++            placeCursor(self.locateCursor(true));
++        }
+         matches.forEach(function(m) {
+             const r = getTextRect(m[0], m[1])[0];
+             m[2].forEach((mi) => {
+@@ -471,17 +481,25 @@ function createVisual(clipboard, hints) {
+         }
+     };
+ 
++    function placeCursor(r) {
++        if (r) {
++            cursor.style.position = "fixed";
++            cursor.style.left = r.left + 'px';
++            cursor.style.top = r.top + 'px';
++            cursor.style.height = r.height + 'px';
++            if (self.locateCursor) {
++                // as wide as the character that it is on, which stays readable
++                cursor.style.boxSizing = "border-box";
++                cursor.style.width = r.width + 'px';
++                cursor.style.opacity = 0.5;
++            }
++        }
++    }
+     self.showCursor = function () {
+         if (selection.focusNode && (selection.focusNode.offsetHeight > 0 || selection.focusNode.parentNode.offsetHeight > 0)) {
+             // https://developer.mozilla.org/en-US/docs/Web/API/Selection
+             // If focusNode is a text node, this is the number of characters within focusNode preceding the focus. If focusNode is an element, this is the number of child nodes of the focusNode preceding the focus.
+-            let r = locateFocusNode(selection)
+-            if (r) {
+-                cursor.style.position = "fixed";
+-                cursor.style.left = r.left + 'px';
+-                cursor.style.top = r.top + 'px';
+-                cursor.style.height = r.height + 'px';
+-            }
++            placeCursor((self.locateCursor && self.locateCursor()) || locateFocusNode(selection));
+ 
+             document.body.appendChild(cursor);
+         }
+@@ -492,7 +510,9 @@ function createVisual(clipboard, hints) {
+ 
+     function select(found) {
+         self.hideCursor();
+-        if (selection.anchorNode && state === 2) {
++        if (self.moveTo && self.moveTo(found[0], found[1])) {
++            // done
++        } else if (selection.anchorNode && state === 2) {
+             selection.extend(found[0], found[1]);
+         } else {
+             selection.setPosition(found[0], found[1]);
+@@ -593,7 +613,10 @@ function createVisual(clipboard, hints) {
+     };
+ 
+     self.onEnter = function() {
+-        _incState();
++        // a search can be started from within visual mode
++        if (state === 0) {
++            _incState();
++        }
+     };
+ 
+     self.onExit = function() {
+@@ -601,10 +624,42 @@ function createVisual(clipboard, hints) {
+     };
+ 
+     function _onStateChange() {
+-        self.mappings.add("y", _yankFunctions[state]);
++        if (!self.handleKey) {
++            self.mappings.add("y", _yankFunctions[state]);
++        }
+         self.statusLine = self.name + " - " + status[state];
+         Mode.showStatus();
++        self.onStateChange && self.onStateChange(state);
+     }
++    self.getState = () => state;
++    self.setState = (newState, name) => {
++        state = newState;
++        _onStateChange();
++        if (name) {
++            self.statusLine = self.name + " - " + name;
++            Mode.showStatus();
++        }
++    };
++    self.copy = (text) => clipboard.write(text);
++    self.seek = visualSeek;
++
++    // The prompt shows matches while the user types, which moves the selection.
++    let keptSelection = null;
++    function keepSelection() {
++        if (state > 0 && !keptSelection) {
++            keptSelection = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
++        }
++    }
++    self.restoreSelection = () => {
++        const [anchor, start, focus, end] = keptSelection || [];
++        keptSelection = null;
++        if (anchor && anchor.isConnected && focus.isConnected) {
++            // the page can have changed the text in the meantime
++            const limit = (node, offset) => Math.min(offset, (node.data || node.childNodes).length);
++            selection.setBaseAndExtent(anchor, limit(anchor, start), focus, limit(focus, end));
++            self.showCursor();
++        }
++    };
+     function _incState() {
+         state = (state + 1) % 3;
+         _onStateChange();
+@@ -618,7 +673,10 @@ function createVisual(clipboard, hints) {
+         }
+     };
+     self.toggle = function(ex) {
+-        switch (state) {
++        if (state > 0 && ex !== "exit" && self.toggleRange && self.toggleRange()) {
++            return;
++        }
++        switch (state === 1 && ex === "exit" ? 2 : state) {
+             case 1:
+                 selection.extend(selection.anchorNode, selection.anchorOffset);
+                 _incState();
+@@ -627,7 +685,7 @@ function createVisual(clipboard, hints) {
+                 self.hideCursor();
+                 selection.collapse(selection.focusNode, selection.focusOffset);
+                 self.exit();
+-                _incState();
++                self.setState(0);
+                 break;
+             default:
+                 hints.create(runtime.conf.textAnchorPat, function (element) {
+@@ -658,7 +716,9 @@ function createVisual(clipboard, hints) {
+                 RUNTIME('updateInputHistory', { find: query });
+                 self.visualClear();
+                 highlight(new RegExp(query, runtime.getCaseSensitive(query) ? "" : "i"));
+-                selection.setPosition(pos[0], pos[1]);
++                const current = matches.findIndex(([node, offset]) => node === pos[0]
++                    && offset <= pos[1] && pos[1] <= offset + query.length);
++                currentOccurrence = Math.max(current, 0);
+                 self.showCursor();
+             }
+         }
+@@ -707,6 +767,7 @@ function createVisual(clipboard, hints) {
+     }
+     self.visualUpdate = function(query) {
+         self.visualClear();
++        keepSelection();
+ 
+         // set caret to top in view
+         selection.setPosition(getTextNodeByY(0), 0);
+@@ -744,6 +805,7 @@ function createVisual(clipboard, hints) {
+             return;
+         }
+         self.visualClear();
++        self.restoreSelection();
+         highlight(new RegExp(query, runtime.getCaseSensitive(query) ? "" : "i"));
+         if (matches.length) {
+             self.enter();
+diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
+index 90424c8..758d25c 100644
+--- a/src/content_scripts/firefox.js
++++ b/src/content_scripts/firefox.js
+@@ -390,6 +390,217 @@ function useNativeHints(hints) {
+     };
+ }
+ 
++/*
++ * The keys of visual mode that Surfingkeys doesn't have. Those that it has keep what they do
++ * without the browser, for when its part is turned off.
++ */
++const VISUAL_KEYS = {
++    ge: "Back to the end of a word", W: "Forward a word between blanks",
++    E: "To the end of a word between blanks", B: "Back a word between blanks",
++    gE: "Back to the end of a word between blanks", "^": "To the first character of the line",
++    g_: "To the last character of the line", "%": "To the matching bracket",
++    H: "To the top of the window", M: "To the middle of the window",
++    L: "To the bottom of the window", gv: "Select what was selected last"
++};
++const OLD_VISUAL_KEYS = [
++    "h", "j", "k", "l", "w", "e", "b", "0", "$", "(", ")", "{", "}", "gg", "G", "o", ";", ",",
++    "<Ctrl-u>", "<Ctrl-d>"
++];
++const CARET = 1, RANGE = 2;
++// The same as in the browser.
++const MAX_COUNT = 100;
++
++/*
++ * The browser knows Vim's motions and text objects, so that they are the same everywhere. The
++ * keys, their mappings and the caret stay here.
++ */
++function useNativeMotions(visual) {
++    // The count of a "y" that waits for a motion.
++    let operator = 0;
++    const isAvailable = () => !!globalThis.surfingkeysMotions;
++    const call = (...args) => isAvailable() ? globalThis.surfingkeysMotions(...args) : null;
++    const setState = (state) => {
++        visual.hideCursor();
++        visual.setState(state, state === RANGE && call("isLine") ? "Line" : "");
++        visual.showCursor();
++    };
++    const run = (key, count, character) => {
++        const state = visual.getState();
++        if (operator) {
++            const text = call("yank", key, count * operator, state, character);
++            if (text) {
++                visual.copy(text);
++            }
++            setState(state);
++        } else {
++            setState(call("run", key, count, state, character) || state);
++        }
++    };
++    const takeCount = () => {
++        const count = Math.min(RUNTIME.repeats || 1, MAX_COUNT);
++        RUNTIME.repeats = 1;
++        return count;
++    };
++    // A function with an argument gets the next key, and the count is still in the mode.
++    const withCharacter = (key, fallback) => (character) => {
++        character = KeyboardUtils.decodeKeystroke(character).replace(/^<Space>$/, " ");
++        if (isAvailable()) {
++            run(key, parseInt(visual.repeats) || 1, character);
++        } else if (fallback) {
++            fallback(character);
++        }
++    };
++    const add = (keys, annotation, code) => visual.mappings.add(KeyboardUtils.encodeKeystroke(keys), {
++        annotation, feature_group: 9, repeatNoThrottling: true, code
++    });
++
++    for (const [keys, annotation] of Object.entries(VISUAL_KEYS)) {
++        add(keys, annotation, () => run(keys, takeCount()));
++    }
++    for (const keys of OLD_VISUAL_KEYS) {
++        const { meta } = visual.mappings.find(KeyboardUtils.encodeKeystroke(keys));
++        const { code } = meta;
++        meta.repeatNoThrottling = true;
++        meta.code = () => {
++            if (isAvailable()) {
++                run(keys, takeCount());
++            } else {
++                // Surfingkeys calls this again for each of the rest.
++                RUNTIME.repeats = Math.min(RUNTIME.repeats, MAX_COUNT);
++                code();
++            }
++        };
++    }
++    add("O", "Go to Other end of highlighted text", visual.mappings.find("o").meta.code);
++    add("V", "Select lines", () => run("V", takeCount()));
++    add("f", "Forward to next char.", withCharacter("f", (character) => visual.seek(1, character)));
++    add("F", "Backward to next char.", withCharacter("F", (character) => visual.seek(-1, character)));
++    const translate = visual.mappings.find("t").meta;
++    add("K", translate.annotation, translate.code);
++    add("t", "Forward to before a character", withCharacter("t"));
++    add("T", "Back to after a character", withCharacter("T"));
++    const inner = withCharacter("i"), outer = withCharacter("a");
++    add("i", "Select inside: w W s p q \" ' ` ( [ { < b B t", inner);
++    add("a", "Select with what is around: w W s p q \" ' ` ( [ { < b B t", outer);
++
++    const { code: selectParent } = visual.mappings.find("p").meta;
++    visual.mappings.find("p").meta.code = () => {
++        if (operator) {
++            RUNTIME.repeats = 1;
++        } else if (isAvailable()) {
++            setState(call("run", "i", takeCount(), visual.getState(), "t") || visual.getState());
++        } else {
++            selectParent();
++        }
++    };
++    const { star, next } = visual;
++    const searchWord = (backward) => {
++        const count = takeCount();
++        if (operator) {
++            return;
++        }
++        star();
++        for (let i = 0; i < count; i++) {
++            next(backward);
++        }
++    };
++    add("*", "To the next place with the word", () => searchWord(false));
++    add("#", "To the previous place with the word", () => searchWord(true));
++
++    const copySelection = (key) => {
++        RUNTIME.repeats = 1;
++        visual.copy(call("yank", key, 1, RANGE) || document.getSelection().toString());
++        const { modeAfterYank } = runtime.conf;
++        if (modeAfterYank === "Caret" || modeAfterYank === "Normal") {
++            call("collapseToStart");
++            setState(CARET);
++        }
++        if (modeAfterYank === "Normal") {
++            visual.toggle("exit");
++        }
++    };
++    add("y", "Copy what is selected, or what a motion or i and a lead over", () => {
++        if (visual.getState() === RANGE) {
++            copySelection("y");
++        } else if (operator) {
++            run("y", takeCount());
++        } else {
++            operator = takeCount();
++            visual.setState(CARET, "Caret - y");
++        }
++    });
++    add("Y", "Copy lines", () => {
++        if (visual.getState() === RANGE) {
++            copySelection("Y");
++        } else {
++            operator = operator || 1;
++            run("y", takeCount());
++            operator = 0;
++        }
++    });
++
++    visual.handleKey = (event) => {
++        const { sk_keyName: key } = event;
++        if (!key.length) {
++            return false;
++        }
++        const isIdle = () => visual.map_node === visual.mappings && !visual.pendingMap;
++        if (!operator) {
++            // Without a selection these are keys of the page as usual.
++            const { meta } = (isIdle() && visual.mappings.find(key)) || {};
++            if (!meta || (meta.code !== inner && meta.code !== outer) || visual.getState() === RANGE) {
++                return false;
++            }
++            Mode.finish(visual);
++            return isAvailable();
++        }
++        if (Mode.isSpecialKeyOf("<Esc>", key)) {
++            Mode.finish(visual);
++        } else {
++            Mode.handleMapKey.call(visual, event);
++        }
++        if (isIdle() && !visual.repeats) {
++            operator = 0;
++            if (visual.getState() === CARET) {
++                visual.setState(CARET);
++            }
++        }
++        event.sk_stopPropagation = event.sk_suppressed = true;
++        return true;
++    };
++    visual.onStateChange = (state) => call("setActive", state > 0);
++    visual.locateCursor = (isStill) => {
++        if (!isStill) {
++            call("reveal", visual.getState());
++        }
++        return call("getCaretRect", visual.getState());
++    };
++    visual.moveTo = (node, offset) => {
++        call("moveTo", node, offset, visual.getState());
++        return isAvailable();
++    };
++    visual.collapse = () => {
++        call("run", "<Esc>", 1, RANGE);
++        return isAvailable();
++    };
++    const { restore } = visual;
++    visual.restore = () => {
++        const { focusNode, isCollapsed } = document.getSelection();
++        if (!isAvailable()) {
++            restore();
++        } else if (focusNode) {
++            visual.enter();
++            setState(isCollapsed ? CARET : RANGE);
++        }
++    };
++    visual.toggleRange = () => {
++        if (isAvailable()) {
++            run("v", takeCount());
++        }
++        return isAvailable();
++    };
++}
++
+ /*
+  * Surfingkeys has these only for Chrome, or not at all. The keys for scrollable areas are
+  * moved: "sf" and "ss" are for the page, and with ";" for the browser, like "f" and ";f".
+@@ -468,6 +679,7 @@ isBlankTab || start({
+     plugin: (modules) => {
+         ({ front, insert, visual } = modules);
+         useNativeHints(modules.hints);
++        useNativeMotions(visual);
+         useURLBar(front);
+         useNativeHelp(front);
+     },
+diff --git a/src/content_scripts/front.js b/src/content_scripts/front.js
+index 2410b12..0231c0e 100644
+--- a/src/content_scripts/front.js
++++ b/src/content_scripts/front.js
+@@ -861,6 +861,7 @@ function createFront(insert, normal, hints, visual, browser) {
+     _actions["visualClear"] = function(message) {
+         clearPendingQuery();
+         visual.visualClear();
++        visual.restoreSelection();
+     };
+ 
+     _actions["visualEnter"] = function(message) {

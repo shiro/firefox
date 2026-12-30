@@ -3,8 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import {
+  CARET,
+  RANGE,
+  SurfingkeysMotions,
+} from "moz-src:///browser/components/surfingkeys/SurfingkeysMotions.sys.mjs";
+import {
   DocumentText,
-  getSelectionController,
   PDFText,
 } from "moz-src:///browser/components/surfingkeys/SurfingkeysText.sys.mjs";
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
@@ -21,7 +25,6 @@ const WORKER_URL =
 const SEARCH_TIMEOUT_MS = 1500;
 const REMARK_DELAY_MS = 100;
 const ERROR_MS = 1000;
-const LINES = 20;
 const MAX_MATCHES = 10000;
 const MAX_MARKS = 2000;
 const CARET_STYLE = `
@@ -31,32 +34,22 @@ const CARET_STYLE = `
   pointer-events: none;
 `;
 
-const CARET = 1;
-const RANGE = 2;
 const STATES = ["", "Visual - Caret", "Visual - Range"];
 
-const MOVES = {
-  l: ["forward", "character"],
-  h: ["backward", "character"],
-  j: ["forward", "line"],
-  k: ["backward", "line"],
-  w: ["forward", "word"],
-  e: ["forward", "word"],
-  b: ["backward", "word"],
-  0: ["backward", "lineboundary"],
-  $: ["forward", "lineboundary"],
-};
-const UNITS = { w: "word", l: "lineboundary" };
-
-const {
-  SCROLL_SYNCHRONOUS,
-  SCROLL_VERTICAL_CENTER,
-  SCROLL_VERTICAL_END,
-  SCROLL_VERTICAL_NEAREST,
-  SCROLL_VERTICAL_START,
-  SELECTION_FOCUS_REGION,
-  SELECTION_NORMAL,
-} = Ci.nsISelectionController;
+// The next key says to where, or what.
+const CHARACTER_KEYS = new Set(["f", "F", "t", "T", "i", "a"]);
+const OBJECT_KEYS = new Set(["i", "a"]);
+// What only ends an operator.
+const NO_MOTIONS = new Set([
+  "p",
+  "*",
+  "#",
+  "zt",
+  "zz",
+  "zb",
+  "<Enter>",
+  "<Shift-Enter>",
+]);
 
 function getWordAt(text, offset) {
   for (let { index, 0: word } of text.matchAll(/\w+/g)) {
@@ -70,15 +63,17 @@ function getWordAt(text, offset) {
 /**
  * Find and visual mode for documents without the add-on, with the behavior of
  * visual.js in Surfingkeys: regular expressions, a caret at the current match, and
- * keys that move the caret or a selection from there.
+ * keys that move the caret or a selection from there, see SurfingkeysMotions.
  */
 export class SurfingkeysVisual {
   #caret = null;
   #current = 0;
   #isPDF;
-  #lastSeek = null;
   #matches = [];
+  #motions;
   #onStatus;
+  // The count of a "y" that waits for a motion.
+  #operator = 0;
   #options;
   #search = 0;
   #state = 0;
@@ -98,6 +93,7 @@ export class SurfingkeysVisual {
     this.#onStatus = onStatus;
     this.#isPDF = PDFText.matches(window);
     this.#text = this.#isPDF ? new PDFText(window) : new DocumentText(window);
+    this.#motions = new SurfingkeysMotions(window, () => this.#text.root);
     for (let type of ["scroll", "resize", "click"]) {
       window.addEventListener(type, this, {
         capture: true,
@@ -122,7 +118,14 @@ export class SurfingkeysVisual {
     let count = this.hasMatches
       ? `${this.#current + 1} / ${this.#matches.length}`
       : "";
-    return [STATES[this.#state], count].filter(Boolean).join("   ");
+    let state = this.#motions.isLine() ? "Visual - Line" : STATES[RANGE];
+    return [
+      this.#state == RANGE ? state : STATES[this.#state],
+      count,
+      this.#operator && "y",
+    ]
+      .filter(Boolean)
+      .join("   ");
   }
 
   get #selection() {
@@ -174,7 +177,7 @@ export class SurfingkeysVisual {
         this.#timer = setTimeout(() => this.#onStatus(), ERROR_MS);
         return;
       }
-      this.#setState(CARET);
+      this.#setState(this.#state || CARET);
       await this.#goToMatch();
       return;
     }
@@ -275,12 +278,13 @@ export class SurfingkeysVisual {
   }
 
   #moveTo(node, offset) {
-    if (this.#state == RANGE && this.#selection.anchorNode) {
-      this.#selection.extend(node, offset);
-    } else {
-      this.#selection.setPosition(node, offset);
-    }
-    this.#scrollToFocus();
+    this.#motions.moveTo(node, offset, this.#state);
+    this.#showCaret();
+  }
+
+  #showCaret() {
+    this.#motions.reveal(this.#state);
+    this.#placeCaret();
   }
 
   #scrollToRange(range) {
@@ -291,20 +295,27 @@ export class SurfingkeysVisual {
     }
   }
 
-  // Only scrolls as far as needed, except for what is out of view.
-  #scrollToFocus() {
-    let rect = this.#getCaretRect();
-    let isInView =
-      rect && rect.top >= 0 && rect.bottom <= this.#window.innerHeight;
-    this.#scrollTo(isInView ? SCROLL_VERTICAL_NEAREST : SCROLL_VERTICAL_CENTER);
-  }
-
-  #scrollTo(where) {
-    getSelectionController(this.#window).scrollSelectionIntoView(
-      SELECTION_NORMAL,
-      SELECTION_FOCUS_REGION,
-      SCROLL_SYNCHRONOUS | where
-    );
+  // Scrolls so that the caret is at a part of the height.
+  #scrollTo(part) {
+    let rect = this.#motions.getCaretRect(this.#state);
+    if (!rect) {
+      return;
+    }
+    let { document, innerHeight } = this.#window;
+    let scroller = this.#selection.focusNode.parentElement;
+    while (
+      scroller &&
+      (scroller.scrollHeight <= scroller.clientHeight ||
+        !/auto|scroll/.test(this.#window.getComputedStyle(scroller).overflowY))
+    ) {
+      scroller = scroller.parentElement ?? scroller.getRootNode().host;
+    }
+    scroller ??= document.scrollingElement;
+    let view = scroller.contains(document.body)
+      ? { top: 0, height: innerHeight }
+      : scroller.getBoundingClientRect();
+    let top = view.top + (view.height - rect.height) * part;
+    scroller.scrollBy({ top: rect.top - top, behavior: "instant" });
     this.#placeCaret();
   }
 
@@ -333,6 +344,20 @@ export class SurfingkeysVisual {
     }
   }
 
+  // Forgets the search, and goes on with visual mode if that was active before.
+  cancelSearch() {
+    if (!this.isActive) {
+      this.clear();
+      return;
+    }
+    this.#search++;
+    this.#stopWorker();
+    this.#clearMarks();
+    this.#matches = [];
+    this.#onStatus();
+    this.#showCaret();
+  }
+
   // Leaves visual mode and forgets the search.
   clear() {
     this.#search++;
@@ -345,13 +370,11 @@ export class SurfingkeysVisual {
   }
 
   escape() {
-    if (this.#wanted) {
+    let hadOperator = this.dropOperator();
+    if (this.#wanted || hadOperator) {
       this.#wanted = null;
     } else if (this.#state == RANGE) {
-      let { anchorNode, anchorOffset } = this.#selection;
-      this.#selection.collapse(anchorNode, anchorOffset);
-      this.#setState(CARET);
-      this.#placeCaret();
+      this.#apply("<Esc>", 1);
     } else {
       this.clear();
     }
@@ -365,9 +388,39 @@ export class SurfingkeysVisual {
   takeKey(key) {
     let wanted = this.#wanted;
     this.#wanted = null;
+    key = key == "<Space>" ? " " : key;
     if (key.length == 1) {
       wanted(key);
+    } else {
+      this.dropOperator();
     }
+  }
+
+  /**
+   * Whether a key means something here. Text objects need a selection or an
+   * operator, and are keys of the page otherwise.
+   *
+   * @param {string} key See VISUAL_KEYS.
+   * @returns {boolean}
+   */
+  accepts(key) {
+    return !OBJECT_KEYS.has(key) || this.#state == RANGE || !!this.#operator;
+  }
+
+  #setOperator(count) {
+    this.#operator = count;
+    this.#onStatus();
+  }
+
+  /**
+   * @returns {boolean} Whether there was a "y" that waited for a motion.
+   */
+  dropOperator() {
+    let hadOperator = !!this.#operator;
+    if (hadOperator) {
+      this.#setOperator(0);
+    }
+    return hadOperator;
   }
 
   /**
@@ -377,84 +430,63 @@ export class SurfingkeysVisual {
    * @param {number} count
    */
   run(key, count) {
-    if (Object.hasOwn(MOVES, key)) {
-      this.#move(MOVES[key], count);
+    if (CHARACTER_KEYS.has(key)) {
+      this.#wanted = character => this.#apply(key, count, character);
       return;
     }
-    let selection = this.#selection;
+    if (NO_MOTIONS.has(key) && this.dropOperator()) {
+      return;
+    }
     switch (key) {
-      case "<Ctrl-u>":
-      case "<Ctrl-d>":
-        this.#move(MOVES[key == "<Ctrl-u>" ? "k" : "j"], count * LINES);
+      case "O":
+        this.#apply("o", 1);
         break;
-      case "v":
-        if (this.#state == CARET) {
-          this.#setState(RANGE);
-        } else {
-          selection.collapse(selection.focusNode, selection.focusOffset);
-          this.clear();
-        }
-        break;
-      case "V":
-        this.#wanted = unit => {
-          this.#setState(RANGE);
-          this.#selectUnit(unit);
-          this.#placeCaret();
-        };
-        break;
-      case "o": {
-        let { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
-        selection.setBaseAndExtent(
-          focusNode,
-          focusOffset,
-          anchorNode,
-          anchorOffset
-        );
-        this.#scrollToFocus();
-        break;
-      }
       case "p":
-        this.#selectParent();
+        this.#apply("i", count, "t");
         break;
       case "y":
         if (this.#state == RANGE) {
-          this.#copySelection();
+          this.#copySelection(key);
+        } else if (this.#operator) {
+          this.#apply(key, count);
         } else {
-          this.#wanted = unit => this.#copyUnit(unit);
+          this.#setOperator(count);
+        }
+        break;
+      case "Y":
+        if (this.#state == RANGE) {
+          this.#copySelection(key);
+        } else {
+          this.#operator ||= 1;
+          this.#apply("y", count);
         }
         break;
       case "gg":
       case "G":
-        this.#goToEdge(key == "G").catch(console.error);
-        break;
-      case "zt":
-        this.#scrollTo(SCROLL_VERTICAL_START);
-        break;
-      case "zz":
-        this.#scrollTo(SCROLL_VERTICAL_CENTER);
-        break;
-      case "zb":
-        this.#scrollTo(SCROLL_VERTICAL_END);
-        break;
-      case "f":
-      case "F":
-        this.#wanted = character => {
-          this.#lastSeek = { character, isBackward: key == "F" };
-          this.#seek(this.#lastSeek);
-        };
-        break;
-      case ";":
-      case ",":
-        if (this.#lastSeek) {
-          let { character, isBackward } = this.#lastSeek;
-          this.#seek({
-            character,
-            isBackward: key == "," ? !isBackward : isBackward,
-          });
+        if (this.#isPDF && !this.#operator) {
+          this.#goToEdge(key == "G").catch(console.error);
+        } else {
+          this.#apply(key, count);
         }
         break;
+      case "zt":
+        this.#scrollTo(0);
+        break;
+      case "zz":
+        this.#scrollTo(0.5);
+        break;
+      case "zb":
+        this.#scrollTo(1);
+        break;
       case "*":
-        this.searchWord().catch(console.error);
+      case "#":
+        this.searchWord()
+          .then(() => {
+            if (this.hasMatches) {
+              this.next(key == "*" ? count : -count);
+            }
+          })
+          .catch(console.error);
         break;
       case "<Enter>":
         this.#clickFocus("current");
@@ -462,7 +494,35 @@ export class SurfingkeysVisual {
       case "<Shift-Enter>":
         this.#clickFocus("foreground");
         break;
+      default:
+        this.#apply(key, count);
     }
+  }
+
+  /**
+   * Moves, selects or, after an operator, copies.
+   *
+   * @param {string} key See SurfingkeysMotions.
+   * @param {number} count
+   * @param {string} [character]
+   */
+  #apply(key, count, character) {
+    let state = this.#state;
+    if (this.#operator) {
+      count *= this.#operator;
+      this.#setOperator(0);
+      let text = this.#motions.yank(key, count, state, character);
+      if (text) {
+        lazy.copy(this.#window, text);
+      }
+    } else {
+      let { status } = this;
+      this.#state = this.#motions.run(key, count, state, character) ?? state;
+      if (this.status != status) {
+        this.#onStatus();
+      }
+    }
+    this.#showCaret();
   }
 
   /**
@@ -502,102 +562,30 @@ export class SurfingkeysVisual {
     this.#onStatus();
   }
 
-  #move([direction, unit], count) {
-    let selection = this.#selection;
-    let alter = this.#state == RANGE ? "extend" : "move";
-    for (let i = 0; i < count; i++) {
-      let { focusNode, focusOffset } = selection;
-      selection.modify(alter, direction, unit);
-      if (
-        focusNode == selection.focusNode &&
-        focusOffset == selection.focusOffset
-      ) {
-        selection.modify(alter, direction, "word");
-      }
-    }
-    this.#scrollToFocus();
-  }
-
-  #selectUnit(unit) {
-    if (Object.hasOwn(UNITS, unit)) {
-      this.#selection.modify("extend", "forward", UNITS[unit]);
-    }
-  }
-
-  #copyUnit(unit) {
-    let selection = this.#selection;
-    let { focusNode, focusOffset } = selection;
-    this.#selectUnit(unit);
-    lazy.copy(this.#window, selection.toString());
-    selection.setPosition(focusNode, focusOffset);
-    this.#placeCaret();
-  }
-
-  #copySelection() {
-    let selection = this.#selection;
-    lazy.copy(this.#window, selection.toString());
-    if (this.#options.modeAfterYank == "Caret") {
-      selection.collapse(selection.focusNode, selection.focusOffset);
+  #copySelection(key) {
+    let text = this.#motions.yank(key, 1, RANGE) ?? this.#selection.toString();
+    lazy.copy(this.#window, text);
+    let { modeAfterYank } = this.#options;
+    if (modeAfterYank) {
+      this.#motions.collapseToStart();
       this.#setState(CARET);
-      this.#placeCaret();
-    } else if (this.#options.modeAfterYank == "Normal") {
-      this.run("v", 1);
+      this.#showCaret();
+    }
+    if (modeAfterYank == "Normal") {
+      this.clear();
     }
   }
 
+  // The viewer has to draw the page of a PDF first.
   async #goToEdge(isEnd) {
     let node = await this.#text.getEdge(isEnd);
     if (!node || !this.isActive) {
       return;
     }
     this.#current = isEnd ? Math.max(this.#matches.length - 1, 0) : 0;
-    this.#moveTo(node, isEnd ? node.length : 0);
+    this.#motions.moveTo(node, isEnd ? node.length : 0, this.#state);
+    this.#apply("0", 1);
     this.#onStatus();
-  }
-
-  #seek({ character, isBackward }) {
-    let { focusNode, focusOffset } = this.#selection;
-    let nodes = this.#text.getNodes();
-    let index = nodes.indexOf(focusNode);
-    if (index == -1) {
-      return;
-    }
-    let step = isBackward ? -1 : 1;
-    let offset = isBackward
-      ? focusOffset && focusNode.data.lastIndexOf(character, focusOffset - 1)
-      : focusNode.data.indexOf(character, focusOffset + 1);
-    if (isBackward && !focusOffset) {
-      offset = -1;
-    }
-    while (offset == -1 && nodes[(index += step)]) {
-      offset = isBackward
-        ? nodes[index].data.lastIndexOf(character)
-        : nodes[index].data.indexOf(character);
-    }
-    if (nodes[index]) {
-      this.#moveTo(nodes[index], offset);
-    }
-  }
-
-  #selectParent() {
-    let selection = this.#selection;
-    let range = selection.getRangeAt(0);
-    let nodes = this.#text.getNodes();
-    let parent = selection.focusNode;
-    while ((parent = parent.parentElement)) {
-      let inside = nodes.filter(node => parent.contains(node));
-      let last = inside.at(-1);
-      if (
-        last &&
-        (range.comparePoint(inside[0], 0) == -1 ||
-          range.comparePoint(last, last.length) == 1)
-      ) {
-        selection.setBaseAndExtent(inside[0], 0, last, last.length);
-        this.#setState(RANGE);
-        this.#scrollToFocus();
-        return;
-      }
-    }
   }
 
   #clickFocus(action) {
@@ -613,7 +601,7 @@ export class SurfingkeysVisual {
     if (!this.isActive) {
       return;
     }
-    let rect = this.#getCaretRect();
+    let rect = this.#motions.getCaretRect(this.#state);
     if (!rect) {
       this.#removeCaret();
       return;
@@ -631,23 +619,6 @@ export class SurfingkeysVisual {
     style.top = `${rect.top}px`;
     style.width = `${Math.max(rect.width, 2)}px`;
     style.height = `${rect.height}px`;
-  }
-
-  #getCaretRect() {
-    let { focusNode, focusOffset } = this.#selection;
-    if (!focusNode?.isConnected) {
-      return null;
-    }
-    if (!Text.isInstance(focusNode)) {
-      return (
-        focusNode.childNodes[focusOffset] ?? focusNode
-      ).getBoundingClientRect?.();
-    }
-    let range = this.#window.document.createRange();
-    range.setStart(focusNode, focusOffset);
-    range.setEnd(focusNode, Math.min(focusOffset + 1, focusNode.length));
-    let rects = range.getClientRects();
-    return rects.item(rects.length - 1);
   }
 
   #removeCaret() {

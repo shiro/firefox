@@ -21,6 +21,9 @@ export const RUN_VARIABLE = "surfingkeysRun";
 // The same for hints on what the add-on or the user's settings have found.
 export const HINT_VARIABLE = "surfingkeysHint";
 
+// The same for SurfingkeysMotions, with the name of the method first.
+export const MOTIONS_VARIABLE = "surfingkeysMotions";
+
 // Set there by the content script, which else takes the focus away from a field
 // that it has not focused itself.
 export const ALLOW_FOCUS_VARIABLE = "surfingkeysAllowFocus";
@@ -463,30 +466,53 @@ export const DEFAULT_KEYMAP = Object.freeze({
   ZQ: "quit",
 });
 
-// What the keys of visual mode in Surfingkeys do, see SurfingkeysVisual.
+// What the keys of visual mode do, see SurfingkeysVisual and SurfingkeysMotions.
 export const VISUAL_KEYS = Object.freeze({
   h: "Left",
   l: "Right",
   j: "Down",
   k: "Up",
   w: "Forward a word",
-  e: "Forward a word",
+  e: "To the end of a word",
   b: "Back a word",
+  ge: "Back to the end of a word",
+  W: "Forward a word between blanks",
+  E: "To the end of a word between blanks",
+  B: "Back a word between blanks",
+  gE: "Back to the end of a word between blanks",
   0: "Start of the line",
+  "^": "First character of the line",
   $: "End of the line",
+  g_: "Last character of the line",
+  "(": "Back a sentence",
+  ")": "Forward a sentence",
+  "{": "Start of the paragraph",
+  "}": "End of the paragraph",
   gg: "Start of the page",
-  G: "End of the page",
-  "<Ctrl-u>": "Up 20 lines",
-  "<Ctrl-d>": "Down 20 lines",
+  G: "Last line of the page",
+  H: "Top of the window",
+  M: "Middle of the window",
+  L: "Bottom of the window",
+  "<Ctrl-u>": "Up half a window",
+  "<Ctrl-d>": "Down half a window",
   f: "Forward to a character",
   F: "Back to a character",
-  ";": "Repeat the last f or F",
-  ",": "Repeat the last f or F the other way",
+  t: "Forward to before a character",
+  T: "Back to after a character",
+  ";": "Repeat the last f, F, t or T",
+  ",": "Repeat the last f, F, t or T the other way",
+  "%": "To the matching bracket",
+  V: "Select lines",
+  gv: "Select what was selected last",
   o: "Go to the other end of the selection",
-  V: "Select a word (w) or a line (l)",
+  O: "Go to the other end of the selection",
+  i: "Select inside: w W s p q \" ' ` ( [ { < b B t",
+  a: "Select with what is around: w W s p q \" ' ` ( [ { < b B t",
   p: "Select the element around it",
-  y: "Copy the selection, or a word (w) or a line (l)",
-  "*": "Find the word at the caret",
+  y: "Copy the selection, or what a motion or i and a lead over",
+  Y: "Copy lines",
+  "*": "Next place with the word at the caret",
+  "#": "Previous place with the word at the caret",
   zt: "Scroll the caret to the top",
   zz: "Scroll the caret to the center",
   zb: "Scroll the caret to the bottom",
@@ -1303,12 +1329,12 @@ export function buildVisualKeymap(config) {
   let keymap = Object.fromEntries(
     Object.keys(VISUAL_KEYS).map(key => [key, VISUAL + key])
   );
-  keymap.t = "translateText";
+  keymap.K = "translateText";
   for (let [keys, source] of Object.entries(config.visualRemaps)) {
     delete keymap[keys];
     if (Object.hasOwn(VISUAL_KEYS, source)) {
       keymap[keys] = VISUAL + source;
-    } else if (source == "t") {
+    } else if (source == "K") {
       keymap[keys] = "translateText";
     } else if (source?.startsWith(":") && isCommand(source.slice(1))) {
       keymap[keys] = source.slice(1);
@@ -1452,6 +1478,8 @@ export class KeySequence {
   #command = null;
   #count = "";
   #digits;
+  // The last key after "c" of what means nothing here, as in "ciW" or "c2iW".
+  #skipped = "";
   #typed = "";
   #root = new Map();
   #node = this.#root;
@@ -1471,7 +1499,12 @@ export class KeySequence {
   }
 
   get pending() {
-    return this.#node != this.#root || !!this.#count || !!this.#command;
+    return (
+      this.#node != this.#root ||
+      !!this.#count ||
+      !!this.#command ||
+      !!this.#skipped
+    );
   }
 
   /**
@@ -1494,6 +1527,7 @@ export class KeySequence {
 
   reset() {
     this.#command = null;
+    this.#skipped = "";
     this.#typed = "";
     this.#node = this.#root;
     this.#count = "";
@@ -1526,6 +1560,12 @@ export class KeySequence {
       this.reset();
       return result;
     }
+    if (this.#skipped) {
+      let hasMore = /\d/.test(this.#skipped) && /^[\dia]$/.test(key);
+      this.reset();
+      this.#skipped = hasMore ? key : "";
+      return {};
+    }
     if (this.#node == this.#root && this.#digits) {
       if (/^[1-9]$/.test(key) || (this.#count && key == "0")) {
         this.#count = `${clampCount(parseInt(this.#count + key, 10))}`;
@@ -1534,8 +1574,11 @@ export class KeySequence {
     }
     let node = this.#node.get(key);
     if (!node) {
+      let isSkipped =
+        /^[1-9ia]$/.test(key) && this.#node == this.#root.get("c");
       this.reset();
-      return null;
+      this.#skipped = isSkipped ? key : "";
+      return isSkipped ? {} : null;
     }
     if (!node.command) {
       this.#node = node;

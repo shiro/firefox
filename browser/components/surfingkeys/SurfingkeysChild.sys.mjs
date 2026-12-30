@@ -12,6 +12,7 @@ import {
   GIVEN_MULTIPLE_HINTS_COMMAND,
   HINT_VARIABLE,
   KeySequence,
+  MOTIONS_VARIABLE,
   PROMPT_COMMANDS,
   RUN_VARIABLE,
   SCROLL_SHARED_DATA,
@@ -38,6 +39,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysScroll.sys.mjs",
   SurfingkeysHints:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
+  SurfingkeysMotions:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysMotions.sys.mjs",
   SurfingkeysVisual:
     "moz-src:///browser/components/surfingkeys/SurfingkeysVisual.sys.mjs",
   focusInput:
@@ -61,6 +64,15 @@ const RESTORE_MS = 50;
 const SETTLE_MS = 50;
 // For how long the add-on can show hints after a key press.
 const HINT_MS = 1000;
+const MOTION_METHODS = new Set([
+  "collapseToStart",
+  "getCaretRect",
+  "isLine",
+  "moveTo",
+  "reveal",
+  "run",
+  "yank",
+]);
 const RESTORE_CANCEL_EVENTS = ["keydown", "mousedown", "wheel", "touchstart"];
 
 // The last command that a document of this process ran by itself.
@@ -88,11 +100,13 @@ export class SurfingkeysChild extends JSWindowActorChild {
   #isCancelling = false;
   #isHinting = false;
   #isPassingThrough = false;
+  #isVisual = false;
   #keptField = null;
   // The key that is down.
   #key = null;
   #keymap = null;
   #lastKey = { target: null, time: 0 };
+  #motions = null;
   #prompt = 0;
   // Until when keys belong to what the parent is opening, see PROMPT_COMMANDS.
   #promptDeadline = 0;
@@ -140,6 +154,12 @@ export class SurfingkeysChild extends JSWindowActorChild {
         sandbox,
         { defineAs: HINT_VARIABLE }
       );
+      Cu.exportFunction(
+        (method, ...args) =>
+          Cu.cloneInto(this.#moveForAddon(method, args), sandbox),
+        sandbox,
+        { defineAs: MOTIONS_VARIABLE }
+      );
     }
   }
 
@@ -159,6 +179,36 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
     this.#start({ command, count });
     return true;
+  }
+
+  // Moves the caret of the add-on's visual mode, see SurfingkeysMotions.
+  #moveForAddon(method, args) {
+    if (method == "setActive") {
+      this.#setVisual(!!args[0]);
+      return null;
+    }
+    if (!MOTION_METHODS.has(method)) {
+      return null;
+    }
+    this.#motions ??= new lazy.SurfingkeysMotions(
+      this.contentWindow,
+      () => this.document.body ?? this.document.documentElement
+    );
+    let result = this.#motions[method](...args) ?? null;
+    if (method != "getCaretRect" || !result) {
+      return result;
+    }
+    let { left, top, width, height } = result;
+    return { left, top, width, height };
+  }
+
+  // In visual mode keys such as "'" don't open a mark, see #takeMarkKey in
+  // Surfingkeys.sys.mjs.
+  #setVisual(isActive) {
+    if (this.#isVisual != isActive) {
+      this.#isVisual = isActive;
+      this.sendAsyncMessage("Visual", { isActive });
+    }
   }
 
   // The parent only starts hints after a key press.
@@ -309,7 +359,7 @@ export class SurfingkeysChild extends JSWindowActorChild {
         break;
       case "ClearFind":
         this.#endPrompt(data.prompt);
-        this.visual.clear();
+        this.visual.cancelSearch();
         break;
       case "EndPrompt":
         this.#endPrompt(data.prompt);
@@ -497,9 +547,22 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
     let keys = [...tokenize(sequence.typed), key];
     let result = sequence.feed(key);
+    let visualKey = result?.command && getVisualKey(result.command);
+    if (visualKey && !visual.accepts(visualKey)) {
+      return keys;
+    }
+    let isForOperator = visualKey || (result && !result.command);
+    if (
+      !isForOperator &&
+      !sequence.isEscape(key) &&
+      result?.command != "visualMode" &&
+      visual.dropOperator()
+    ) {
+      this.#consumeKeyDown(event);
+      return [];
+    }
     if (result) {
       this.#consumeKeyDown(event);
-      let visualKey = result.command && getVisualKey(result.command);
       if (visualKey) {
         visual.run(visualKey, result.count);
       } else if (result.command) {
@@ -577,11 +640,12 @@ export class SurfingkeysChild extends JSWindowActorChild {
 
   get visual() {
     if (!this.#visual) {
-      this.#visual = new lazy.SurfingkeysVisual(this.contentWindow, status =>
+      this.#visual = new lazy.SurfingkeysVisual(this.contentWindow, status => {
+        this.#setVisual(this.#visual.isActive);
         this.sendAsyncMessage("Status", {
           status: status ?? this.#visual.status,
-        })
-      );
+        });
+      });
       this.#visual.options = this.#options;
     }
     return this.#visual;

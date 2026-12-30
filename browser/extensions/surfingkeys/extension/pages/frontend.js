@@ -18612,7 +18612,7 @@ function pdfViewerFileUrl() {
         if (!text || selection.rangeCount === 0) {
             return;
         }
-        visual.toggle();
+        visual.toggle("exit");
         const rect = selection.getRangeAt(0).getBoundingClientRect();
         showTranslationOverlay(text, rect.width > 0 ? rect : null);
     };
@@ -21368,6 +21368,7 @@ Mode.finish = function (mode) {
     if (mode.map_node !== mode.mappings || mode.pendingMap != null || mode.repeats) {
         mode.map_node = mode.mappings;
         mode.pendingMap = null;
+        mode.skipped = "";
         mode.isTrustedEvent && (0,_runtime_js__WEBPACK_IMPORTED_MODULE_1__.dispatchSKEvent)("front", ['hideKeystroke']);
         if (mode.repeats) {
             mode.repeats = "";
@@ -21375,6 +21376,12 @@ Mode.finish = function (mode) {
         ret = true;
     }
     return ret;
+};
+
+// Whether a mapping of normal mode is unfinished, so that the next key belongs to it.
+Mode.isNormalPending = function() {
+    return mode_stack.some((mode) => mode.name === "Normal"
+        && (mode.map_node !== mode.mappings || mode.pendingMap != null));
 };
 
 Mode.handleMapKey = function(event, onNoMatched) {
@@ -21392,6 +21399,13 @@ Mode.handleMapKey = function(event, onNoMatched) {
         event.sk_stopPropagation = true;
         event.sk_suppressed = true;
         actionDone = true;
+    } else if (this.skipped) {
+        if (/\d/.test(this.skipped) && /^[\dia]$/.test(key)) {
+            this.skipped = key;
+        } else {
+            actionDone = Mode.finish(this);
+        }
+        event.sk_stopPropagation = true;
     } else if (this.pendingMap) {
         this.setLastKeys && this.setLastKeys(this.map_node.meta.word + key);
         var pf = this.pendingMap.bind(this);
@@ -21412,7 +21426,13 @@ Mode.handleMapKey = function(event, onNoMatched) {
     } else {
         var last = this.map_node;
         this.map_node = this.map_node.find(key);
-        if (!this.map_node) {
+        if (!this.map_node && this.name === "Normal" && /^[1-9ia]$/.test(key)
+            && last === this.mappings.find("c")) {
+            // What means nothing here, as in "ciW" or "c2iW".
+            this.map_node = last;
+            this.skipped = key;
+            event.sk_stopPropagation = true;
+        } else if (!this.map_node) {
             onNoMatched && onNoMatched(last);
             event.sk_suppressed = (last !== this.mappings);
             actionDone = Mode.finish(this);
@@ -25019,6 +25039,9 @@ function createVisual(clipboard, hints) {
     var self = new _mode__WEBPACK_IMPORTED_MODULE_2__["default"]("Visual");
 
     self.addEventListener('keydown', function(event) {
+        if (_mode__WEBPACK_IMPORTED_MODULE_2__["default"].isNormalPending()) {
+            return;
+        }
         if (visualf) {
             var exitf = false;
             event.sk_stopPropagation = true;
@@ -25037,6 +25060,8 @@ function createVisual(clipboard, hints) {
                 _mode__WEBPACK_IMPORTED_MODULE_2__["default"].showStatus();
                 visualf = 0;
             }
+        } else if (self.handleKey && self.handleKey(event)) {
+            // see useNativeMotions in firefox.js
         } else if (event.sk_keyName.length) {
             _mode__WEBPACK_IMPORTED_MODULE_2__["default"].handleMapKey.call(self, event);
             if (event.sk_stopPropagation) {
@@ -25044,7 +25069,9 @@ function createVisual(clipboard, hints) {
             } else if (_mode__WEBPACK_IMPORTED_MODULE_2__["default"].isSpecialKeyOf("<Esc>", event.sk_keyName)) {
                 if (state > 1) {
                     self.hideCursor();
-                    selection.collapse(selection.anchorNode, selection.anchorOffset);
+                    if (!self.collapse || !self.collapse()) {
+                        selection.collapse(selection.anchorNode, selection.anchorOffset);
+                    }
                     self.showCursor();
                 } else {
                     self.visualClear();
@@ -25060,6 +25087,9 @@ function createVisual(clipboard, hints) {
         }
     });
     self.addEventListener('scroll', function(event) {
+        if (self.locateCursor && document.body.contains(cursor)) {
+            placeCursor(self.locateCursor(true));
+        }
         matches.forEach(function(m) {
             const r = (0,_utils_js__WEBPACK_IMPORTED_MODULE_4__.getTextRect)(m[0], m[1])[0];
             m[2].forEach((mi) => {
@@ -25468,17 +25498,25 @@ function createVisual(clipboard, hints) {
         }
     };
 
+    function placeCursor(r) {
+        if (r) {
+            cursor.style.position = "fixed";
+            cursor.style.left = r.left + 'px';
+            cursor.style.top = r.top + 'px';
+            cursor.style.height = r.height + 'px';
+            if (self.locateCursor) {
+                // as wide as the character that it is on, which stays readable
+                cursor.style.boxSizing = "border-box";
+                cursor.style.width = r.width + 'px';
+                cursor.style.opacity = 0.5;
+            }
+        }
+    }
     self.showCursor = function () {
         if (selection.focusNode && (selection.focusNode.offsetHeight > 0 || selection.focusNode.parentNode.offsetHeight > 0)) {
             // https://developer.mozilla.org/en-US/docs/Web/API/Selection
             // If focusNode is a text node, this is the number of characters within focusNode preceding the focus. If focusNode is an element, this is the number of child nodes of the focusNode preceding the focus.
-            let r = (0,_utils_js__WEBPACK_IMPORTED_MODULE_4__.locateFocusNode)(selection)
-            if (r) {
-                cursor.style.position = "fixed";
-                cursor.style.left = r.left + 'px';
-                cursor.style.top = r.top + 'px';
-                cursor.style.height = r.height + 'px';
-            }
+            placeCursor((self.locateCursor && self.locateCursor()) || (0,_utils_js__WEBPACK_IMPORTED_MODULE_4__.locateFocusNode)(selection));
 
             document.body.appendChild(cursor);
         }
@@ -25489,7 +25527,9 @@ function createVisual(clipboard, hints) {
 
     function select(found) {
         self.hideCursor();
-        if (selection.anchorNode && state === 2) {
+        if (self.moveTo && self.moveTo(found[0], found[1])) {
+            // done
+        } else if (selection.anchorNode && state === 2) {
             selection.extend(found[0], found[1]);
         } else {
             selection.setPosition(found[0], found[1]);
@@ -25590,7 +25630,10 @@ function createVisual(clipboard, hints) {
     };
 
     self.onEnter = function() {
-        _incState();
+        // a search can be started from within visual mode
+        if (state === 0) {
+            _incState();
+        }
     };
 
     self.onExit = function() {
@@ -25598,10 +25641,42 @@ function createVisual(clipboard, hints) {
     };
 
     function _onStateChange() {
-        self.mappings.add("y", _yankFunctions[state]);
+        if (!self.handleKey) {
+            self.mappings.add("y", _yankFunctions[state]);
+        }
         self.statusLine = self.name + " - " + status[state];
         _mode__WEBPACK_IMPORTED_MODULE_2__["default"].showStatus();
+        self.onStateChange && self.onStateChange(state);
     }
+    self.getState = () => state;
+    self.setState = (newState, name) => {
+        state = newState;
+        _onStateChange();
+        if (name) {
+            self.statusLine = self.name + " - " + name;
+            _mode__WEBPACK_IMPORTED_MODULE_2__["default"].showStatus();
+        }
+    };
+    self.copy = (text) => clipboard.write(text);
+    self.seek = visualSeek;
+
+    // The prompt shows matches while the user types, which moves the selection.
+    let keptSelection = null;
+    function keepSelection() {
+        if (state > 0 && !keptSelection) {
+            keptSelection = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
+        }
+    }
+    self.restoreSelection = () => {
+        const [anchor, start, focus, end] = keptSelection || [];
+        keptSelection = null;
+        if (anchor && anchor.isConnected && focus.isConnected) {
+            // the page can have changed the text in the meantime
+            const limit = (node, offset) => Math.min(offset, (node.data || node.childNodes).length);
+            selection.setBaseAndExtent(anchor, limit(anchor, start), focus, limit(focus, end));
+            self.showCursor();
+        }
+    };
     function _incState() {
         state = (state + 1) % 3;
         _onStateChange();
@@ -25615,7 +25690,10 @@ function createVisual(clipboard, hints) {
         }
     };
     self.toggle = function(ex) {
-        switch (state) {
+        if (state > 0 && ex !== "exit" && self.toggleRange && self.toggleRange()) {
+            return;
+        }
+        switch (state === 1 && ex === "exit" ? 2 : state) {
             case 1:
                 selection.extend(selection.anchorNode, selection.anchorOffset);
                 _incState();
@@ -25624,7 +25702,7 @@ function createVisual(clipboard, hints) {
                 self.hideCursor();
                 selection.collapse(selection.focusNode, selection.focusOffset);
                 self.exit();
-                _incState();
+                self.setState(0);
                 break;
             default:
                 hints.create(_runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.conf.textAnchorPat, function (element) {
@@ -25655,7 +25733,9 @@ function createVisual(clipboard, hints) {
                 (0,_runtime_js__WEBPACK_IMPORTED_MODULE_1__.RUNTIME)('updateInputHistory', { find: query });
                 self.visualClear();
                 highlight(new RegExp(query, _runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.getCaseSensitive(query) ? "" : "i"));
-                selection.setPosition(pos[0], pos[1]);
+                const current = matches.findIndex(([node, offset]) => node === pos[0]
+                    && offset <= pos[1] && pos[1] <= offset + query.length);
+                currentOccurrence = Math.max(current, 0);
                 self.showCursor();
             }
         }
@@ -25704,6 +25784,7 @@ function createVisual(clipboard, hints) {
     }
     self.visualUpdate = function(query) {
         self.visualClear();
+        keepSelection();
 
         // set caret to top in view
         selection.setPosition(getTextNodeByY(0), 0);
@@ -25741,6 +25822,7 @@ function createVisual(clipboard, hints) {
             return;
         }
         self.visualClear();
+        self.restoreSelection();
         highlight(new RegExp(query, _runtime_js__WEBPACK_IMPORTED_MODULE_1__.runtime.getCaseSensitive(query) ? "" : "i"));
         if (matches.length) {
             self.enter();

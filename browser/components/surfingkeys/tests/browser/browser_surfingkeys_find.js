@@ -109,7 +109,7 @@ async function checkSearch(browser, doSearch) {
   type("h");
   await check("alpha is", "", "h moves it to the left");
   type("w");
-  await check(" is on", "", "w moves it by a word");
+  await check("is on", "", "w moves it to the next word");
   type("b");
   await check("alpha is", "", "b moves it back");
   type("v");
@@ -125,7 +125,7 @@ async function checkSearch(browser, doSearch) {
   await check("last alpha", "last alpha", "b makes it longer there");
   await SimpleTest.promiseClipboardChange("last alpha", () => type("y"));
   EventUtils.synthesizeKey("KEY_Escape");
-  await check(" is on", "", "Escape leaves the selection");
+  await check("last alpha", "", "Escape leaves the selection");
   type("0");
   await check("the last", "", "0 goes to the start of the line");
   type("fx");
@@ -197,7 +197,7 @@ add_task(async function test_pdf() {
     await search("end of a line");
     await waitForState(browser, "end of a", "", "A match can go over lines");
     type("G");
-    await waitForState(browser, "", "", "G goes to the end");
+    await waitForState(browser, "the last alpha", "", "G goes to the last line");
     type("gg");
     await waitForState(browser, "Page one", "", "gg goes to the start");
     EventUtils.synthesizeKey("KEY_Escape");
@@ -290,7 +290,7 @@ add_task(async function test_hints_and_remaps() {
     await waitForStatus("Visual - Caret");
     await waitForState(browser, "test file", "", "A label starts at a word");
     type("a");
-    await waitForState(browser, " file", "", "A key can be remapped");
+    await waitForState(browser, "file", "", "A key can be remapped");
     type("X");
     await waitForScrollTop(browser, top => top > 1000, "It can run a command");
     EventUtils.synthesizeKey("KEY_Escape");

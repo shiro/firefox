@@ -62,9 +62,9 @@ consumes the event, so that nobody else sees it, or leaves it alone.
 - The keys that open a mark are also taken by `WindowKeys`, so that a busy page
   can't delay them. It follows the keys that a page gets to know whether one starts
   such a command, and leaves them alone while a field has the focus, in
-  pass-through mode and on sites that the add-on is turned off for. It can't see the
-  modes of the add-on, and it learns of a newly focused field slightly after the
-  page does.
+  pass-through mode, in visual mode and on sites that the add-on is turned off for.
+  It can't see the other modes of the add-on, and it learns of a newly focused field
+  slightly after the page does.
 
 ## Which layer runs a command
 
@@ -160,6 +160,12 @@ same steps on a web page with the add-on, one without it, an about: page and a P
 
 - `SurfingkeysFind.sys.mjs` is the prompt. It is part of the browser window, so no
   page can read or change what is typed. Past searches are those of the add-on.
+- `SurfingkeysMotions.sys.mjs` has Vim's motions and text objects for the text of a
+  document. Both visual modes use it: the add-on gets it as `surfingkeysMotions` in
+  the global of its content script, see `useNativeMotions` in
+  `patches/0004-take-the-motions-of-visual-mode-from-the-browser.patch`, and keeps
+  the keys and the caret. With `browser.surfingkeys.enabled` turned off it has only
+  its own motions.
 - `SurfingkeysVisual.sys.mjs` runs in the document: the search, the caret, the keys
   in `VISUAL_KEYS`. The caret is anonymous content and the marks are a kind of
   selection that only the browser can use, so the page's DOM doesn't change.
@@ -171,6 +177,25 @@ same steps on a web page with the add-on, one without it, an about: page and a P
   viewer, including pages that are not drawn, and `textDivs` leads from there to the
   nodes once a page is drawn. In a PDF a space in the pattern also matches the end
   of a line.
+
+The motions follow Vim, with these differences, since a page isn't a file:
+
+- A line is what is drawn as one, for `j`, `k`, `0`, `$`, `V`, `yy` and the like. `f`
+  and `t` look through the whole paragraph, which is a line for Vim.
+- A paragraph is a block of text, such as a list item or a table cell. In
+  preformatted text it is what is between empty lines. `}` goes to its last and `{` to
+  its first character, since there is no empty line to go to.
+- `h` and `l` go on in the next line, as with `whichwrap`.
+- A count above 100 counts as 100.
+- In a table `j` and `k` go to the cell below or above, once they are at the edge of
+  the one that they are in.
+- `i"` and `i'` also know curly quotes, and `iq` is the innermost of all quotes. `it`
+  is the text of an element, and so is `at`.
+- `p` selects the element around the selection and `K` translates it. `t` did that
+  before it became Vim's.
+- Outside a selection `i` and `a` keep what they do in the page, unless `y` waits for a
+  text object.
+- There is no `<Ctrl-v>`, and nothing that changes text.
 
 The add-on sends changes made with `vmap` and `vunmap` as `visualRemaps`, in the
 same form as `remaps`.
