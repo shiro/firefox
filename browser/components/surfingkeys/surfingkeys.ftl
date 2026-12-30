@@ -36,3 +36,5 @@ surfingkeys-native =
     .label = Use the keys on { -brand-short-name }’s own pages, in PDFs and wherever add-ons can’t run
 surfingkeys-urlbar =
     .label = Use the address bar in place of Surfingkeys’ own search bar
+surfingkeys-compact-tree =
+    .label = Indent less and break long words in the HTML tree of a narrow Inspector

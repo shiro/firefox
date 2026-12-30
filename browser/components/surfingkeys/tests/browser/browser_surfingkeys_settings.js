@@ -126,6 +126,7 @@ add_task(async function test_buttons_and_switches() {
     for (let [id, pref] of [
       ["surfingkeysNative", "browser.surfingkeys.enabled"],
       ["surfingkeysURLBar", "browser.surfingkeys.urlbar"],
+      ["surfingkeysCompactTree", "browser.surfingkeys.compactTree"],
     ]) {
       (await find(id)).click();
       ok(!Services.prefs.getBoolPref(pref), `${id} switches ${pref} off`);

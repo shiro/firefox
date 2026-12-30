@@ -16,6 +16,7 @@ import {
   JUMPS,
   SelectionHistory,
   TREE_COMMANDS,
+  addCompactStyle,
   focusTree,
   showSelected,
   showStart,
@@ -480,8 +481,14 @@ class ToolboxKeys {
   };
 
   #watchTree = inspector => {
-    inspector.on("reloaded", this.#showSelected);
-    this.#showSelected();
+    let update = () => {
+      if (inspector.markup) {
+        addCompactStyle(inspector.markup);
+        this.#showSelected();
+      }
+    };
+    inspector.on("reloaded", update);
+    update();
   };
 
   #showSelected = () => {
