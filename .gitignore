@@ -438,3 +438,6 @@ CLAUDE.local.md
 
 # MFBT test result logs
 mfbt/zmij/test/output
+
+# Output and caches of the scripts in nix/.
+/.nix-state/
