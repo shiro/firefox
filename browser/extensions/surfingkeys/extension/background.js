@@ -4266,6 +4266,9 @@ function registerNativeActions(self, _response) {
             _response(message, sendResponse, { opened });
         });
     };
+    self.showNotice = function ({ text, duration }, sender) {
+        native.showNotice(sender.tab.id, { text, duration });
+    };
     const settings = ["basicMappings", "disabledSearchAliases", "localPath", "showAdvanced", "snippets"];
     browser.storage.local.onChanged.addListener((changes) => {
         if (settings.some((name) => name in changes)) {

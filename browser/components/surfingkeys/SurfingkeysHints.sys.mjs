@@ -339,11 +339,15 @@ function getRect(element) {
 /**
  * @param {Window} window
  * @param {string} text
+ * @param {?(Element|Range)} source What the text is from.
  */
-export function copy(window, text) {
+export function copy(window, text, source) {
   Cc["@mozilla.org/widget/clipboardhelper;1"]
     .getService(Ci.nsIClipboardHelper)
     .copyString(text, window.windowGlobalChild.windowContext);
+  window.windowGlobalChild
+    .getActor("Surfingkeys")
+    .notify(null, undefined, source);
 }
 
 /**
@@ -780,9 +784,9 @@ export class SurfingkeysHints {
   }
 
   // Several of one session are copied together.
-  #copy(text) {
+  #copy(text, target) {
     this.#copied.push(text);
-    copy(this.#window, this.#copied.join("\n"));
+    copy(this.#window, this.#copied.join("\n"), target);
   }
 
   activate(index, action) {
@@ -792,19 +796,20 @@ export class SurfingkeysHints {
     }
     switch (action) {
       case "copy":
-        this.#copy(target.href);
+        this.#copy(target.href, target);
         return;
       case "copyText": {
         let { data } = target.startContainer;
         let isFirst = !data.slice(0, target.startOffset).trim();
-        this.#copy(isFirst ? data.trim() : target.toString());
+        this.#copy(isFirst ? data.trim() : target.toString(), target);
         return;
       }
       case "copyColumn":
         this.#copy(
           Array.from(target.closest("table").rows, row =>
             row.cells[target.cellIndex]?.innerText.trim()
-          ).join("\n")
+          ).join("\n"),
+          target
         );
         return;
     }

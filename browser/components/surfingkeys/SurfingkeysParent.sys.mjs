@@ -18,6 +18,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   DevToolsShim: "chrome://devtools-startup/content/DevToolsShim.sys.mjs",
   SurfingkeysFind:
     "moz-src:///browser/components/surfingkeys/SurfingkeysFind.sys.mjs",
+  showNotice:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysNotices.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
@@ -313,6 +315,13 @@ export class SurfingkeysParent extends JSWindowActorParent {
       case "Status":
         this.#show(browser, data?.status, MAX_STATUS_LENGTH, true);
         break;
+      case "Notice": {
+        let win = browser?.documentGlobal;
+        if (win?.gBrowser?.selectedBrowser == browser) {
+          lazy.showNotice(win, data, browser);
+        }
+        break;
+      }
       case "HintKey": {
         let key = data?.key;
         if (typeof key != "string" || key.length > 32) {

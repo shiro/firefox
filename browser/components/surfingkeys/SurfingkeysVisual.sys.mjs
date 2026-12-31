@@ -520,7 +520,7 @@ export class SurfingkeysVisual {
       this.#setOperator(0);
       let text = this.#motions.yank(key, count, state, character);
       if (text) {
-        lazy.copy(this.#window, text);
+        lazy.copy(this.#window, text, this.#motions.getYanked());
       }
     } else {
       let { status } = this;
@@ -571,7 +571,7 @@ export class SurfingkeysVisual {
 
   #copySelection(key) {
     let text = this.#motions.yank(key, 1, RANGE) ?? this.#selection.toString();
-    lazy.copy(this.#window, text);
+    lazy.copy(this.#window, text, this.#motions.getYanked());
     let { modeAfterYank } = this.#options;
     if (modeAfterYank) {
       this.#motions.collapseToStart();

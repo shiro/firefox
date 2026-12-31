@@ -55,3 +55,6 @@ to the browser, which draws the labels and takes their keys.
 `patches/0004-take-the-motions-of-visual-mode-from-the-browser.patch` gives visual mode
 the motions and text objects of `SurfingkeysMotions.sys.mjs`, and keeps the selection when
 a search starts from visual mode.
+
+`patches/0005-let-the-browser-show-short-messages.patch` replaces the banner of the add-on,
+and says above what was copied that it was.

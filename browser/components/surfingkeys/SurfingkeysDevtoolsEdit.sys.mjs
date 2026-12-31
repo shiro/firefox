@@ -13,6 +13,8 @@ const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
   require: "resource://devtools/shared/loader/Loader.sys.mjs",
+  showCopied:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysNotices.sys.mjs",
 });
 
 ChromeUtils.defineLazyGetter(lazy, "clipboard", () =>
@@ -258,11 +260,27 @@ async function htmlOf(markup, node) {
   }
 }
 
-async function copyEach(nodes, read) {
+function showCopiedNode({ markup }, node) {
+  let container = markup.getContainer(node);
+  if (container) {
+    lazy.showCopied(container.tagLine);
+  }
+}
+
+// Returns the first of the nodes that had something to copy.
+async function putInClipboard(nodes, read) {
   let texts = await Promise.all(nodes.map(read));
-  texts = texts.filter(text => text != null);
-  if (texts.length) {
-    lazy.clipboard.copyString(texts.join("\n"));
+  let first = nodes.find((_, index) => texts[index] != null);
+  if (first) {
+    lazy.clipboard.copyString(texts.filter(text => text != null).join("\n"));
+  }
+  return first;
+}
+
+async function copyEach(inspector, nodes, read) {
+  let first = await putInClipboard(nodes, read);
+  if (first) {
+    showCopiedNode(inspector, first);
   }
 }
 
@@ -411,7 +429,7 @@ async function deleteNodes(inspector, count, keys, motion) {
   if (!nodes.length) {
     return;
   }
-  await copyEach(nodes, node => htmlOf(markup, node));
+  await putInClipboard(nodes, node => htmlOf(markup, node));
   let removed = await getPlaces(nodes);
   await retain(nodes);
   await perform(
@@ -516,9 +534,10 @@ async function copyOuterHTML(inspector, count, keys, motion) {
   }
   if (nodes.length == 1 && Services.prefs.getBoolPref(BEAUTIFY_PREF, false)) {
     markup.copyOuterHTML();
+    showCopiedNode(inspector, nodes[0]);
     return;
   }
-  await copyEach(nodes, node => htmlOf(markup, node));
+  await copyEach(inspector, nodes, node => htmlOf(markup, node));
   // After a motion back, the start is where the cursor goes in Vim.
   if (motion) {
     await goTo(inspector, nodes[0]);
@@ -527,7 +546,7 @@ async function copyOuterHTML(inspector, count, keys, motion) {
 
 function copyFrom(inspector, count, method) {
   let nodes = getNodes(inspector, count).filter(isElement);
-  return copyEach(nodes, node => node[method]());
+  return copyEach(inspector, nodes, node => node[method]());
 }
 
 async function textOf({ markup, panelWin }, node) {
@@ -706,12 +725,14 @@ export const EDIT_COMMANDS = {
     let nodes = getNodes(inspector, count).filter(hasContent);
     if (nodes.length == 1 && Services.prefs.getBoolPref(BEAUTIFY_PREF, false)) {
       markup.copyInnerHTML();
+      showCopiedNode(inspector, nodes[0]);
       return;
     }
-    await copyEach(nodes, node => markup.getNodeInnerHTML(node));
+    await copyEach(inspector, nodes, node => markup.getNodeInnerHTML(node));
   },
   copyNodeText: (inspector, count) =>
     copyEach(
+      inspector,
       getNodes(inspector, count).filter(
         node => hasContent(node) || isText(node)
       ),
@@ -724,7 +745,8 @@ export const EDIT_COMMANDS = {
   copyAttributeValue(inspector, count) {
     let focused = inspector.markup.doc.activeElement?.closest(".attreditor");
     let owner = focused?.closest("li.child")?.container.node;
-    return copyEach(getNodes(inspector, count).filter(isElement), node => {
+    let nodes = getNodes(inspector, count).filter(isElement);
+    return copyEach(inspector, nodes, node => {
       let { attributes } = node;
       let name =
         (owner == node ? focused.dataset.attr : null) ??
@@ -735,7 +757,7 @@ export const EDIT_COMMANDS = {
     });
   },
   copyNodeLink: (inspector, count) =>
-    copyEach(getNodes(inspector, count), node => {
+    copyEach(inspector, getNodes(inspector, count), node => {
       let link = inspector.markup
         .getContainer(node)
         .tagLine.querySelector(
@@ -748,6 +770,7 @@ export const EDIT_COMMANDS = {
     let container = element && inspector.markup.getContainer(node);
     if (container && container.isPreviewable()) {
       container.copyImageDataUri();
+      showCopiedNode(inspector, node);
     }
   },
   screenshotNode(inspector) {

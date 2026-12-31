@@ -42,6 +42,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysCommands.sys.mjs",
   getPanelScrollArea:
     "moz-src:///browser/components/surfingkeys/SurfingkeysWindowHints.sys.mjs",
+  showNotice:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysNotices.sys.mjs",
   getOpenPanels:
     "moz-src:///browser/components/surfingkeys/SurfingkeysWindowHints.sys.mjs",
   getFirstScrollArea:
@@ -1157,6 +1159,19 @@ export const Surfingkeys = {
       lazy.SurfingkeysHelp.open(win, rows);
     }
     return !!win;
+  },
+
+  /**
+   * Shows a text for a moment, if the tab is the selected one.
+   *
+   * @param {MozTabbrowserTab} tab
+   * @param {object} notice See showNotice.
+   */
+  showNoticeInTab(tab, notice) {
+    let { documentGlobal: win, linkedBrowser } = tab;
+    if (tab.selected) {
+      lazy.showNotice(win, notice, linkedBrowser);
+    }
   },
 
   /**

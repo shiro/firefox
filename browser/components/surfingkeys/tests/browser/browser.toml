@@ -65,6 +65,9 @@ support-files = ["file_busy.sjs", "file_slow.sjs"]
 
 ["browser_surfingkeys_more.js"]
 
+["browser_surfingkeys_notices.js"]
+support-files = ["file_devtools.html", "file_notices.html"]
+
 ["browser_surfingkeys_scroll.js"]
 
 ["browser_surfingkeys_settings.js"]

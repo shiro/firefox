@@ -65,6 +65,10 @@ this.surfingkeysNative = class extends ExtensionAPI {
           );
         },
 
+        async showNotice(tabId, notice) {
+          Surfingkeys.showNoticeInTab(tabManager.get(tabId).nativeTab, notice);
+        },
+
         async jumpToMark(tabId, mark) {
           Surfingkeys.runInTab(
             tabManager.get(tabId).nativeTab,

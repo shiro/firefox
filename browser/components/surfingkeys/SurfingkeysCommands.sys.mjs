@@ -22,6 +22,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysHelp.sys.mjs",
   SurfingkeysUrlbar:
     "moz-src:///browser/components/surfingkeys/SurfingkeysUrlbar.sys.mjs",
+  showNotice:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysNotices.sys.mjs",
 });
 
 /**
@@ -506,6 +508,7 @@ function copyText(win, text) {
         text,
         win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal
       );
+    lazy.showNotice(win, {}, win.gBrowser.selectedBrowser);
   }
 }
 

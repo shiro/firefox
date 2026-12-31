@@ -57,6 +57,31 @@
         ]
       },
       {
+        "name": "showNotice",
+        "type": "function",
+        "description": "Shows a text over the page for a moment, if the tab is selected.",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "integer"
+          },
+          {
+            "name": "notice",
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "duration": {
+                "type": "number",
+                "optional": true
+              }
+            }
+          }
+        ]
+      },
+      {
         "name": "showHelp",
         "type": "function",
         "description": "Lists the keys of a page over it if the tab is selected, and returns whether it did. Each row has keys, a description, a group and what the keys stand for, see resolveSource in SurfingkeysKeys.sys.mjs.",

@@ -684,25 +684,29 @@ function createClipboard() {
         onReady({data: data});
     };
 
+    // Set by firefox.js, which knows where the text is from.
+    self.getSource = () => null;
+    self.onCopied = (notice) => (0,_utils_js__WEBPACK_IMPORTED_MODULE_1__.showBanner)(notice);
+
     /**
      * Write text to clipboard.
      *
      * @param {string} text the text to be written to clipboard.
-     * @param {string} [notice] what the banner says instead of quoting the text
-     * back; pass null for no banner at all, when the caller reports the copy
-     * itself. Quoting is right for a URL and wrong for anything long -- a whole
-     * document echoed into the banner covers the page it was copied from.
+     * @param {string} [notice] what to say instead of "Copied to clipboard";
+     * pass null for saying nothing at all, when the caller reports the copy
+     * itself.
+     * @param {Element|Range} [source] what the text is from, to say it above that.
      * @name Clipboard.write
      *
      * @example
      * Clipboard.write(window.location.href);
      */
-    self.write = function(text, notice) {
+    self.write = function(text, notice, source = self.getSource()) {
         const cb = () => {
             if (notice === null) {
                 return;
             }
-            (0,_utils_js__WEBPACK_IMPORTED_MODULE_1__.showBanner)(notice === undefined ? "Copied: " + text : notice);
+            self.onCopied(notice === undefined ? "Copied to clipboard" : notice, source);
         };
         // navigator.clipboard.writeText does not work on http site, and in chrome's background script.
         if ((0,_utils_js__WEBPACK_IMPORTED_MODULE_1__.getBrowserName)() === "Chrome") {
@@ -3061,6 +3065,8 @@ div.hint-scrollable {
      * that is done.
      */
     self.showElsewhere = null;
+    // What the hint that is being followed is on.
+    self.chosen = null;
 
     function createHintsElsewhere(cssSelector, onHintKey, attrs) {
         let targets;
@@ -3088,7 +3094,9 @@ div.hint-scrollable {
                 Object.assign(behaviours, attrs);
                 _onHintKey = onHintKey;
                 shiftKey = isShifted;
+                self.chosen = targets[index];
                 chooseElement(targets[index]);
+                self.chosen = null;
                 shiftKey = false;
                 behaviours = {
                     mouseEvents: MOUSE_EVENTS
@@ -8967,7 +8975,7 @@ function _initModules() {
     const api = (0,_common_api_js__WEBPACK_IMPORTED_MODULE_10__["default"])(clipboard, insert, normal, hints, visual, front, _browser);
     (0,_common_default_js__WEBPACK_IMPORTED_MODULE_11__["default"])(api, clipboard, insert, normal, hints, visual, front, _browser);
     if (typeof(_browser.plugin) === "function") {
-        _browser.plugin({ front, hints, insert, visual });
+        _browser.plugin({ clipboard, front, hints, insert, visual });
     }
 
     (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_0__.dispatchSKEvent)('defaultSettingsLoaded', {normal, api});
@@ -9736,6 +9744,15 @@ function createFront(insert, normal, hints, visual, browser) {
         });
     };
 
+    // The browser shows it, above what it is about if there is a source.
+    self.showBanner = (text, duration, source) => {
+        if (globalThis.surfingkeysNotify) {
+            globalThis.surfingkeysNotify(text, duration, source);
+        } else {
+            (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_2__.RUNTIME)('showNotice', { text, duration });
+        }
+    };
+
     let onDialogResponseOk = null;
     _actions["dialogResponse"] = function (message) {
         if (message.result === "Ok" && onDialogResponseOk) {
@@ -9821,13 +9838,7 @@ function createFront(insert, normal, hints, visual, browser) {
                 action: "openFinder"
             });
         },
-        showBanner: (msg, linger_time) => {
-            self.command({
-                action: "showBanner",
-                content: msg,
-                linger_time: linger_time
-            });
-        },
+        showBanner: (msg, linger_time) => self.showBanner(msg, linger_time),
         showBubble: (pos, msg, noPointerEvents) => {
             if (msg.length > 0) {
                 pos.winWidth = window.innerWidth;
@@ -13565,7 +13576,19 @@ function useNativeHelp(front) {
  * The browser draws all hints and takes their keys, so that they are the same everywhere.
  * What is not one of its own commands, such as code of the user's, is called back here.
  */
-function useNativeHints(hints) {
+function useNativeHints(hints, clipboard) {
+    // A match in a text is its node, its position and itself.
+    const toNative = (target) => {
+        if (!Array.isArray(target)) {
+            return target;
+        }
+        const [node, offset] = target;
+        const range = document.createRange();
+        range.setStart(node, offset);
+        range.setEnd(node, Math.min(offset + 1, node.length));
+        return range;
+    };
+    clipboard.getSource = () => hints.chosen && toNative(hints.chosen);
     // Called before the browser moves the focus to a field, which is undone otherwise.
     globalThis.surfingkeysAllowFocus = () => normal.passFocus(true);
     // For "viw", if the labels are those of "v": selects at the last place of the caret.
@@ -13587,17 +13610,6 @@ function useNativeHints(hints) {
             const command = multipleHits ? "hintMultiple" : tabbed ? newTab : "hintCurrentTab";
             return runInBrowser(":" + command);
         }
-        // A match in a text is its node, its position and itself.
-        const toNative = (target) => {
-            if (!Array.isArray(target)) {
-                return target;
-            }
-            const [node, offset] = target;
-            const range = document.createRange();
-            range.setStart(node, offset);
-            range.setEnd(node, Math.min(offset + 1, node.length));
-            return range;
-        };
         return !!globalThis.surfingkeysHint && globalThis.surfingkeysHint(
             () => find().map(toNative), choose, !!multipleHits, selectInside
         );
@@ -13636,7 +13648,8 @@ const MAX_COUNT = 100;
  * The browser knows Vim's motions and text objects, so that they are the same everywhere. The
  * keys, their mappings and the caret stay here.
  */
-function useNativeMotions(visual) {
+function useNativeMotions(visual, clipboard) {
+    visual.copy = (text) => clipboard.write(text, undefined, call("getYanked"));
     // The count of a "y" that waits for a motion.
     let operator = 0;
     const isAvailable = () => !!globalThis.surfingkeysMotions;
@@ -13900,8 +13913,10 @@ isBlankTab || (0,_content_js__WEBPACK_IMPORTED_MODULE_0__.start)({
     readText: () => {},
     plugin: (modules) => {
         ({ front, insert, visual } = modules);
-        useNativeHints(modules.hints);
-        useNativeMotions(visual);
+        const { clipboard } = modules;
+        clipboard.onCopied = (notice, source) => front.showBanner(notice, undefined, source);
+        useNativeHints(modules.hints, clipboard);
+        useNativeMotions(visual, clipboard);
         useURLBar(front);
         useNativeHelp(front);
     },

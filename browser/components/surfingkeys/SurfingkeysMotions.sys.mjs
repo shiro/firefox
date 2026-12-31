@@ -315,6 +315,7 @@ export class SurfingkeysMotions {
   // The document or shadow root that the selection can't leave.
   #tree = null;
   #window;
+  #yanked = null;
 
   /**
    * @param {Window} window
@@ -1773,7 +1774,7 @@ export class SurfingkeysMotions {
       if (key == "Y") {
         this.#select(current.anchor, caret, true);
       }
-      let text = selection.toString();
+      let text = this.#keepYanked();
       restore();
       return text;
     }
@@ -1812,10 +1813,24 @@ export class SurfingkeysMotions {
         start = to;
       }
     }
-    let text = selection.toString();
+    let text = this.#keepYanked();
     this.#area = area;
     this.#setCaret(start);
     return text;
+  }
+
+  #keepYanked() {
+    let selection = this.#selection;
+    this.#yanked = selection.rangeCount ? selection.getRangeAt(0) : null;
+    this.#yanked &&= this.#yanked.cloneRange();
+    return selection.toString();
+  }
+
+  // What yank has returned the text of last, until this is called.
+  getYanked() {
+    let yanked = this.#yanked;
+    this.#yanked = null;
+    return yanked;
   }
 
   /**

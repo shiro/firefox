@@ -24,6 +24,9 @@ export const HINT_VARIABLE = "surfingkeysHint";
 // The same for SurfingkeysMotions, with the name of the method first.
 export const MOTIONS_VARIABLE = "surfingkeysMotions";
 
+// A function there that shows a text over the page, see showNotice.
+export const NOTIFY_VARIABLE = "surfingkeysNotify";
+
 // Set there by the content script, which else takes the focus away from a field
 // that it has not focused itself.
 export const ALLOW_FOCUS_VARIABLE = "surfingkeysAllowFocus";

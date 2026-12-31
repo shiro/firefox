@@ -1,0 +1,291 @@
+diff --git a/src/background/firefox.js b/src/background/firefox.js
+index 6907da2..f5f83cb 100644
+--- a/src/background/firefox.js
++++ b/src/background/firefox.js
+@@ -101,6 +101,9 @@ function registerNativeActions(self, _response) {
+             _response(message, sendResponse, { opened });
+         });
+     };
++    self.showNotice = function ({ text, duration }, sender) {
++        native.showNotice(sender.tab.id, { text, duration });
++    };
+     const settings = ["basicMappings", "disabledSearchAliases", "localPath", "showAdvanced", "snippets"];
+     browser.storage.local.onChanged.addListener((changes) => {
+         if (settings.some((name) => name in changes)) {
+diff --git a/src/content_scripts/common/clipboard.js b/src/content_scripts/common/clipboard.js
+index 58c2f7b..549b9a3 100644
+--- a/src/content_scripts/common/clipboard.js
++++ b/src/content_scripts/common/clipboard.js
+@@ -68,25 +68,29 @@ function createClipboard() {
+         onReady({data: data});
+     };
+ 
++    // Set by firefox.js, which knows where the text is from.
++    self.getSource = () => null;
++    self.onCopied = (notice) => showBanner(notice);
++
+     /**
+      * Write text to clipboard.
+      *
+      * @param {string} text the text to be written to clipboard.
+-     * @param {string} [notice] what the banner says instead of quoting the text
+-     * back; pass null for no banner at all, when the caller reports the copy
+-     * itself. Quoting is right for a URL and wrong for anything long -- a whole
+-     * document echoed into the banner covers the page it was copied from.
++     * @param {string} [notice] what to say instead of "Copied to clipboard";
++     * pass null for saying nothing at all, when the caller reports the copy
++     * itself.
++     * @param {Element|Range} [source] what the text is from, to say it above that.
+      * @name Clipboard.write
+      *
+      * @example
+      * Clipboard.write(window.location.href);
+      */
+-    self.write = function(text, notice) {
++    self.write = function(text, notice, source = self.getSource()) {
+         const cb = () => {
+             if (notice === null) {
+                 return;
+             }
+-            showBanner(notice === undefined ? "Copied: " + text : notice);
++            self.onCopied(notice === undefined ? "Copied to clipboard" : notice, source);
+         };
+         // navigator.clipboard.writeText does not work on http site, and in chrome's background script.
+         if (getBrowserName() === "Chrome") {
+diff --git a/src/content_scripts/common/hints.js b/src/content_scripts/common/hints.js
+index 91674e9..9545361 100644
+--- a/src/content_scripts/common/hints.js
++++ b/src/content_scripts/common/hints.js
+@@ -974,6 +974,8 @@ div.hint-scrollable {
+      * that is done.
+      */
+     self.showElsewhere = null;
++    // What the hint that is being followed is on.
++    self.chosen = null;
+ 
+     function createHintsElsewhere(cssSelector, onHintKey, attrs) {
+         let targets;
+@@ -1001,7 +1003,9 @@ div.hint-scrollable {
+                 Object.assign(behaviours, attrs);
+                 _onHintKey = onHintKey;
+                 shiftKey = isShifted;
++                self.chosen = targets[index];
+                 chooseElement(targets[index]);
++                self.chosen = null;
+                 shiftKey = false;
+                 behaviours = {
+                     mouseEvents: MOUSE_EVENTS
+diff --git a/src/content_scripts/content.js b/src/content_scripts/content.js
+index f75e921..a93b050 100644
+--- a/src/content_scripts/content.js
++++ b/src/content_scripts/content.js
+@@ -155,7 +155,7 @@ function _initModules() {
+     const api = createAPI(clipboard, insert, normal, hints, visual, front, _browser);
+     createDefaultMappings(api, clipboard, insert, normal, hints, visual, front, _browser);
+     if (typeof(_browser.plugin) === "function") {
+-        _browser.plugin({ front, hints, insert, visual });
++        _browser.plugin({ clipboard, front, hints, insert, visual });
+     }
+ 
+     dispatchSKEvent('defaultSettingsLoaded', {normal, api});
+diff --git a/src/content_scripts/firefox.js b/src/content_scripts/firefox.js
+index fc19176..db386b7 100644
+--- a/src/content_scripts/firefox.js
++++ b/src/content_scripts/firefox.js
+@@ -364,7 +364,19 @@ function useNativeHelp(front) {
+  * The browser draws all hints and takes their keys, so that they are the same everywhere.
+  * What is not one of its own commands, such as code of the user's, is called back here.
+  */
+-function useNativeHints(hints) {
++function useNativeHints(hints, clipboard) {
++    // A match in a text is its node, its position and itself.
++    const toNative = (target) => {
++        if (!Array.isArray(target)) {
++            return target;
++        }
++        const [node, offset] = target;
++        const range = document.createRange();
++        range.setStart(node, offset);
++        range.setEnd(node, Math.min(offset + 1, node.length));
++        return range;
++    };
++    clipboard.getSource = () => hints.chosen && toNative(hints.chosen);
+     // Called before the browser moves the focus to a field, which is undone otherwise.
+     globalThis.surfingkeysAllowFocus = () => normal.passFocus(true);
+     // For "viw", if the labels are those of "v": selects at the last place of the caret.
+@@ -386,17 +398,6 @@ function useNativeHints(hints) {
+             const command = multipleHits ? "hintMultiple" : tabbed ? newTab : "hintCurrentTab";
+             return runInBrowser(":" + command);
+         }
+-        // A match in a text is its node, its position and itself.
+-        const toNative = (target) => {
+-            if (!Array.isArray(target)) {
+-                return target;
+-            }
+-            const [node, offset] = target;
+-            const range = document.createRange();
+-            range.setStart(node, offset);
+-            range.setEnd(node, Math.min(offset + 1, node.length));
+-            return range;
+-        };
+         return !!globalThis.surfingkeysHint && globalThis.surfingkeysHint(
+             () => find().map(toNative), choose, !!multipleHits, selectInside
+         );
+@@ -435,7 +436,8 @@ const MAX_COUNT = 100;
+  * The browser knows Vim's motions and text objects, so that they are the same everywhere. The
+  * keys, their mappings and the caret stay here.
+  */
+-function useNativeMotions(visual) {
++function useNativeMotions(visual, clipboard) {
++    visual.copy = (text) => clipboard.write(text, undefined, call("getYanked"));
+     // The count of a "y" that waits for a motion.
+     let operator = 0;
+     const isAvailable = () => !!globalThis.surfingkeysMotions;
+@@ -699,8 +701,10 @@ isBlankTab || start({
+     readText: () => {},
+     plugin: (modules) => {
+         ({ front, insert, visual } = modules);
+-        useNativeHints(modules.hints);
+-        useNativeMotions(visual);
++        const { clipboard } = modules;
++        clipboard.onCopied = (notice, source) => front.showBanner(notice, undefined, source);
++        useNativeHints(modules.hints, clipboard);
++        useNativeMotions(visual, clipboard);
+         useURLBar(front);
+         useNativeHelp(front);
+     },
+diff --git a/src/content_scripts/front.js b/src/content_scripts/front.js
+index 0231c0e..3d86f2b 100644
+--- a/src/content_scripts/front.js
++++ b/src/content_scripts/front.js
+@@ -574,6 +574,15 @@ function createFront(insert, normal, hints, visual, browser) {
+         });
+     };
+ 
++    // The browser shows it, above what it is about if there is a source.
++    self.showBanner = (text, duration, source) => {
++        if (globalThis.surfingkeysNotify) {
++            globalThis.surfingkeysNotify(text, duration, source);
++        } else {
++            RUNTIME('showNotice', { text, duration });
++        }
++    };
++
+     let onDialogResponseOk = null;
+     _actions["dialogResponse"] = function (message) {
+         if (message.result === "Ok" && onDialogResponseOk) {
+@@ -659,13 +668,7 @@ function createFront(insert, normal, hints, visual, browser) {
+                 action: "openFinder"
+             });
+         },
+-        showBanner: (msg, linger_time) => {
+-            self.command({
+-                action: "showBanner",
+-                content: msg,
+-                linger_time: linger_time
+-            });
+-        },
++        showBanner: (msg, linger_time) => self.showBanner(msg, linger_time),
+         showBubble: (pos, msg, noPointerEvents) => {
+             if (msg.length > 0) {
+                 pos.winWidth = window.innerWidth;
+diff --git a/src/content_scripts/ui/command.js b/src/content_scripts/ui/command.js
+index ccd1345..ace93ab 100644
+--- a/src/content_scripts/ui/command.js
++++ b/src/content_scripts/ui/command.js
+@@ -67,7 +67,7 @@ export default (normal, command, omnibar) => {
+                 verbose: true,
+                 voiceName: voices[i].voiceName,
+                 onEnd: function() {
+-                    showPopup("All voices test done.");
++                    showBanner("All voices test done.");
+                 }
+             });
+         });
+diff --git a/src/content_scripts/ui/frontend.css b/src/content_scripts/ui/frontend.css
+index 4d723f0..8d47090 100644
+--- a/src/content_scripts/ui/frontend.css
++++ b/src/content_scripts/ui/frontend.css
+@@ -353,22 +353,6 @@ kbd {
+     border-radius: 3px;
+     box-shadow: inset 0 -1px 0 #bbb;
+ }
+-#sk_banner {
+-    padding: 0.5rem;
+-    position: fixed;
+-    left: 10%;
+-    top: -3rem;
+-    z-index: 2147483000;
+-    width: 80%;
+-    border-radius: 0px 0px 4px 4px;
+-    border: 1px solid #ffc356;
+-    border-top-style: none;
+-    text-align: center;
+-    background: rgb(255, 233, 182);
+-    white-space: nowrap;
+-    text-overflow: ellipsis;
+-    overflow: hidden;
+-}
+ #sk_tabs {
+     position: fixed;
+     top: 0;
+diff --git a/src/content_scripts/ui/frontend.html b/src/content_scripts/ui/frontend.html
+index 3663640..4f3c989 100644
+--- a/src/content_scripts/ui/frontend.html
++++ b/src/content_scripts/ui/frontend.html
+@@ -33,8 +33,6 @@
+     </div>
+     <div id=sk_tabs style="display: none;">
+     </div>
+-    <div id=sk_banner style="display: none;">
+-    </div>
+     <div id=sk_bubble class=sk_theme style="display: none;">
+         <div class=sk_bubble_content></div>
+         <div class=sk_arrow style="position: absolute; top: 100%">
+diff --git a/src/content_scripts/ui/frontend.js b/src/content_scripts/ui/frontend.js
+index 329a1e6..ba69cac 100644
+--- a/src/content_scripts/ui/frontend.js
++++ b/src/content_scripts/ui/frontend.js
+@@ -128,7 +128,7 @@ const Front = (function() {
+             });
+             var pointerEvents = visibleDivs.map(function(d) {
+                 var id = d.id;
+-                var divNoPointerEvents = ["sk_keystroke", "sk_banner"];
++                var divNoPointerEvents = ["sk_keystroke"];
+                 if (divNoPointerEvents.indexOf(id) !== -1) {
+                     // no pointerEvents for bubble
+                     return false;
+@@ -186,7 +186,6 @@ const Front = (function() {
+     const _editor = document.getElementById('sk_editor');
+     const _nvim = document.getElementById('sk_nvim');
+     const _tabs = document.getElementById('sk_tabs');
+-    const _banner = document.getElementById('sk_banner');
+     const _bubble = document.getElementById('sk_bubble');
+     const sk_bubble_content = _bubble.querySelector("div.sk_bubble_content");
+     const sk_bubble_arrow = _bubble.querySelector('div.sk_arrow');
+@@ -629,23 +628,9 @@ const Front = (function() {
+         Find.open();
+     };
+ 
+-    function showBanner(content, linger_time) {
+-        _banner.style.cssText = "";
+-        _banner.style.display = "";
+-        _banner.style.top = "0px";
+-        setSanitizedContent(_banner, htmlEncode(content));
+-        self.flush();
+-
+-        let timems = linger_time || 1600;
+-        setTimeout(function() {
+-            _banner.style.cssText = "";
+-            _banner.style.display = "none";
+-            self.flush();
+-        }, timems);
++    function showBanner(text, duration) {
++        RUNTIME('showNotice', { text, duration });
+     }
+-    _actions['showBanner'] = function(message) {
+-        showBanner(message.content, message.linger_time);
+-    };
+     _actions['showBubble'] = function(message) {
+         var pos = message.position;
+         pos.left += pos.winX;

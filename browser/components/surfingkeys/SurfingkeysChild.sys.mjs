@@ -13,6 +13,7 @@ import {
   HINT_VARIABLE,
   KeySequence,
   MOTIONS_VARIABLE,
+  NOTIFY_VARIABLE,
   PROMPT_COMMANDS,
   RUN_VARIABLE,
   SCROLL_SHARED_DATA,
@@ -45,6 +46,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/surfingkeys/SurfingkeysVisual.sys.mjs",
   focusInput:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
+  getNoticeRect:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysNotices.sys.mjs",
   followLink:
     "moz-src:///browser/components/surfingkeys/SurfingkeysHints.sys.mjs",
   isEditable:
@@ -67,6 +70,7 @@ const HINT_MS = 1000;
 const MOTION_METHODS = new Set([
   "collapseToStart",
   "getCaretRect",
+  "getYanked",
   "isLine",
   "moveTo",
   "reveal",
@@ -153,17 +157,20 @@ export class SurfingkeysChild extends JSWindowActorChild {
         sandbox,
         { defineAs: RUN_VARIABLE }
       );
-      Cu.exportFunction(
-        (...args) => this.#hintForAddon(...args),
-        sandbox,
-        { defineAs: HINT_VARIABLE }
-      );
+      Cu.exportFunction((...args) => this.#hintForAddon(...args), sandbox, {
+        defineAs: HINT_VARIABLE,
+      });
       Cu.exportFunction(
         (method, ...args) =>
-          Cu.cloneInto(this.#moveForAddon(method, args), sandbox),
+          Cu.cloneInto(this.#moveForAddon(method, args), sandbox, {
+            wrapReflectors: true,
+          }),
         sandbox,
         { defineAs: MOTIONS_VARIABLE }
       );
+      Cu.exportFunction((...args) => this.notify(...args), sandbox, {
+        defineAs: NOTIFY_VARIABLE,
+      });
     }
   }
 
@@ -183,6 +190,21 @@ export class SurfingkeysChild extends JSWindowActorChild {
     }
     this.#start({ command, count });
     return true;
+  }
+
+  /**
+   * Shows a text for a moment, see showNotice.
+   *
+   * @param {?string} text That something was copied without one.
+   * @param {number} [duration]
+   * @param {Element|Range} [target] What the text goes above.
+   */
+  notify(text, duration, target) {
+    this.sendAsyncMessage("Notice", {
+      text: text ?? undefined,
+      duration,
+      rect: target ? lazy.getNoticeRect(target) : undefined,
+    });
   }
 
   // Moves the caret of the add-on's visual mode, see SurfingkeysMotions.

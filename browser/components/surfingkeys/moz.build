@@ -20,6 +20,7 @@ MOZ_SRC_FILES += [
     "SurfingkeysLabels.sys.mjs",
     "SurfingkeysLists.sys.mjs",
     "SurfingkeysMotions.sys.mjs",
+    "SurfingkeysNotices.sys.mjs",
     "SurfingkeysParent.sys.mjs",
     "SurfingkeysScroll.sys.mjs",
     "SurfingkeysText.sys.mjs",

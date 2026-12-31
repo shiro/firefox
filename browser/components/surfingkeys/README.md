@@ -18,6 +18,7 @@ Vim-like keys that work in every tab, built from two layers:
 | `SurfingkeysHints.sys.mjs` | Finds, labels and clicks elements in one document |
 | `SurfingkeysLabels.sys.mjs` | Keeps the labels of all hints from covering each other, colors the areas to scroll |
 | `SurfingkeysWindowHints.sys.mjs` | Hints on the browser window (`;f`), and what those of DevTools share with them |
+| `SurfingkeysNotices.sys.mjs` | Short messages over the page, such as that something was copied |
 | `SurfingkeysParent.sys.mjs` | Validates messages, runs hints across frames |
 | `Surfingkeys.sys.mjs` | Entry point: stored configuration, keys without a page, tab history |
 | `SurfingkeysCommands.sys.mjs` | What each command does in the browser window |
@@ -203,6 +204,20 @@ The motions follow Vim, with these differences, since a page isn't a file:
 
 The add-on sends changes made with `vmap` and `vunmap` as `visualRemaps`, in the
 same form as `remaps`.
+
+## Messages
+
+What is copied, by whatever key here or in DevTools, gets a "Copied to clipboard" right
+above it that moves up while it fades away. What is deleted goes without one. What isn't
+on the page, such as its address, has it at the top. The text is part of the browser
+window, so no page can see it, and has the accent color of the theme (`icons_attention`
+in a theme, or that of Firefox).
+
+`Front.showBanner` and all messages that the add-on had in a banner look the same: the
+content script sends them with `surfingkeysNotify`, a function in its global, and the
+other pages of the add-on with `surfingkeysNative.showNotice`. `Front.showPopup` still
+opens the popup of the add-on, which is for what has to stay until it is read, such as
+the errors of the settings, or isn't only text.
 
 ## The page in Firefox's Settings
 

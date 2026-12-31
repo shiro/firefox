@@ -17949,25 +17949,29 @@ function createClipboard() {
         onReady({data: data});
     };
 
+    // Set by firefox.js, which knows where the text is from.
+    self.getSource = () => null;
+    self.onCopied = (notice) => (0,_utils_js__WEBPACK_IMPORTED_MODULE_1__.showBanner)(notice);
+
     /**
      * Write text to clipboard.
      *
      * @param {string} text the text to be written to clipboard.
-     * @param {string} [notice] what the banner says instead of quoting the text
-     * back; pass null for no banner at all, when the caller reports the copy
-     * itself. Quoting is right for a URL and wrong for anything long -- a whole
-     * document echoed into the banner covers the page it was copied from.
+     * @param {string} [notice] what to say instead of "Copied to clipboard";
+     * pass null for saying nothing at all, when the caller reports the copy
+     * itself.
+     * @param {Element|Range} [source] what the text is from, to say it above that.
      * @name Clipboard.write
      *
      * @example
      * Clipboard.write(window.location.href);
      */
-    self.write = function(text, notice) {
+    self.write = function(text, notice, source = self.getSource()) {
         const cb = () => {
             if (notice === null) {
                 return;
             }
-            (0,_utils_js__WEBPACK_IMPORTED_MODULE_1__.showBanner)(notice === undefined ? "Copied: " + text : notice);
+            self.onCopied(notice === undefined ? "Copied to clipboard" : notice, source);
         };
         // navigator.clipboard.writeText does not work on http site, and in chrome's background script.
         if ((0,_utils_js__WEBPACK_IMPORTED_MODULE_1__.getBrowserName)() === "Chrome") {
@@ -20329,6 +20333,8 @@ div.hint-scrollable {
      * that is done.
      */
     self.showElsewhere = null;
+    // What the hint that is being followed is on.
+    self.chosen = null;
 
     function createHintsElsewhere(cssSelector, onHintKey, attrs) {
         let targets;
@@ -20356,7 +20362,9 @@ div.hint-scrollable {
                 Object.assign(behaviours, attrs);
                 _onHintKey = onHintKey;
                 shiftKey = isShifted;
+                self.chosen = targets[index];
                 chooseElement(targets[index]);
+                self.chosen = null;
                 shiftKey = false;
                 behaviours = {
                     mouseEvents: MOUSE_EVENTS
@@ -26069,7 +26077,7 @@ __webpack_require__.r(__webpack_exports__);
                 verbose: true,
                 voiceName: voices[i].voiceName,
                 onEnd: function() {
-                    (0,_common_utils_js__WEBPACK_IMPORTED_MODULE_0__.showPopup)("All voices test done.");
+                    (0,_common_utils_js__WEBPACK_IMPORTED_MODULE_0__.showBanner)("All voices test done.");
                 }
             });
         });
@@ -35845,7 +35853,7 @@ const Front = (function() {
             });
             var pointerEvents = visibleDivs.map(function(d) {
                 var id = d.id;
-                var divNoPointerEvents = ["sk_keystroke", "sk_banner"];
+                var divNoPointerEvents = ["sk_keystroke"];
                 if (divNoPointerEvents.indexOf(id) !== -1) {
                     // no pointerEvents for bubble
                     return false;
@@ -35903,7 +35911,6 @@ const Front = (function() {
     const _editor = document.getElementById('sk_editor');
     const _nvim = document.getElementById('sk_nvim');
     const _tabs = document.getElementById('sk_tabs');
-    const _banner = document.getElementById('sk_banner');
     const _bubble = document.getElementById('sk_bubble');
     const sk_bubble_content = _bubble.querySelector("div.sk_bubble_content");
     const sk_bubble_arrow = _bubble.querySelector('div.sk_arrow');
@@ -36346,23 +36353,9 @@ const Front = (function() {
         Find.open();
     };
 
-    function showBanner(content, linger_time) {
-        _banner.style.cssText = "";
-        _banner.style.display = "";
-        _banner.style.top = "0px";
-        (0,_common_utils_js__WEBPACK_IMPORTED_MODULE_1__.setSanitizedContent)(_banner, (0,_common_utils_js__WEBPACK_IMPORTED_MODULE_1__.htmlEncode)(content));
-        self.flush();
-
-        let timems = linger_time || 1600;
-        setTimeout(function() {
-            _banner.style.cssText = "";
-            _banner.style.display = "none";
-            self.flush();
-        }, timems);
+    function showBanner(text, duration) {
+        (0,_common_runtime_js__WEBPACK_IMPORTED_MODULE_2__.RUNTIME)('showNotice', { text, duration });
     }
-    _actions['showBanner'] = function(message) {
-        showBanner(message.content, message.linger_time);
-    };
     _actions['showBubble'] = function(message) {
         var pos = message.position;
         pos.left += pos.winX;

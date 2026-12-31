@@ -8,6 +8,11 @@ import { isAttached } from "moz-src:///browser/components/surfingkeys/Surfingkey
 
 const lazy = {};
 
+ChromeUtils.defineESModuleGetters(lazy, {
+  showCopied:
+    "moz-src:///browser/components/surfingkeys/SurfingkeysNotices.sys.mjs",
+});
+
 ChromeUtils.defineLazyGetter(lazy, "devtools", () => {
   let { require } = ChromeUtils.importESModule(
     "resource://devtools/shared/loader/Loader.sys.mjs"
@@ -186,6 +191,7 @@ function copyDeclaration(view) {
   let editor = getProperty(view) ?? getProperties(view)[0];
   if (editor) {
     copy(editor);
+    lazy.showCopied(editor.nameSpan);
   }
 }
 
@@ -320,6 +326,7 @@ function copyRule(view) {
   let rule = getRule(view);
   if (rule) {
     lazy.devtools.copyString(rule.rule.stringifyRule());
+    lazy.showCopied(rule.selectorText);
   }
 }
 
